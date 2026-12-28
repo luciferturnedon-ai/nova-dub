@@ -195,6 +195,39 @@ class RoomProjectRepositoryTest {
         assertTrue(emptyText is StudioResult.Error)
     }
 
+    @Test
+    fun transcriptDeleteRestoreAndRetryReplace_keepsExactCountWithoutDuplicates() = runTest {
+        val created = (repository.createProject(CreateProjectParams(title = "Audit Test")) as StudioResult.Success).data
+        val s1 = TranscriptSegment("s1", created.id, 0, 0L, 2_000L, "Speaker 1", "One", "", "", fakeClock)
+        val s2 = TranscriptSegment("s2", created.id, 1, 2_100L, 4_000L, "Speaker 1", "Two", "", "", fakeClock)
+        val s3 = TranscriptSegment("s3", created.id, 2, 4_100L, 6_000L, "Speaker 1", "Three", "", "", fakeClock)
+
+        repository.upsertTranscriptSegment(s1)
+        repository.upsertTranscriptSegment(s2)
+        repository.upsertTranscriptSegment(s3)
+        assertEquals(3, repository.getTranscriptSegments(created.id).size)
+
+        // Delete middle segment -> authoritative DB read returns 2.
+        repository.deleteTranscriptSegment("s2")
+        assertEquals(2, repository.getTranscriptSegments(created.id).size)
+
+        // Restore middle segment -> authoritative DB read returns 3 in chronological order.
+        repository.upsertTranscriptSegment(s2)
+        val restored = repository.getTranscriptSegments(created.id)
+        assertEquals(3, restored.size)
+        assertEquals(listOf("s1", "s2", "s3"), restored.map { it.id })
+
+        // Atomic retry replace -> replaces previous rows with zero duplicates.
+        val retryEntities = listOf(
+            TranscriptSegmentEntity("r1", created.id, 0, 0L, 2_500L, "Speaker 1", "Retry one", "", "", fakeClock),
+            TranscriptSegmentEntity("r2", created.id, 1, 2_600L, 5_000L, "Speaker 1", "Retry two", "", "", fakeClock)
+        )
+        transcriptDao.replaceSegmentsForProject(created.id, retryEntities)
+        val afterRetry = repository.getTranscriptSegments(created.id)
+        assertEquals(2, afterRetry.size)
+        assertEquals(listOf("r1", "r2"), afterRetry.map { it.id })
+    }
+
     // Minimal in-memory Room DAO fakes for fast deterministic JVM tests.
     private class FakeProjectDao : ProjectDao {
         private val store = MutableStateFlow<Map<String, ProjectEntity>>(emptyMap())
@@ -250,6 +283,11 @@ class RoomProjectRepositoryTest {
         override suspend fun getSegments(projectId: String): List<TranscriptSegmentEntity> =
             store.value.values.filter { it.projectId == projectId }.sortedBy { it.startMs }
         override suspend fun upsertSegment(entity: TranscriptSegmentEntity) { store.value = store.value + (entity.id to entity) }
+        override suspend fun upsertSegments(entities: List<TranscriptSegmentEntity>) {
+            val next = store.value.toMutableMap()
+            entities.forEach { next[it.id] = it }
+            store.value = next
+        }
         override suspend fun deleteSegmentById(segmentId: String) { store.value = store.value - segmentId }
         override suspend fun deleteSegmentsForProject(projectId: String) {
             store.value = store.value.filterValues { it.projectId != projectId }

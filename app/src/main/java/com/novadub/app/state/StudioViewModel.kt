@@ -250,6 +250,9 @@ class StudioViewModel(
                             val count = info.outputData.getInt(TranscriptionWorker.KEY_SEGMENT_COUNT, 0)
                             val msg = info.outputData.getString(TranscriptionWorker.KEY_MESSAGE)
                                 ?: "Transcribed $count English segment(s)."
+                            if (_transcriptionState.value.isRunning) {
+                                _deletedSegments.value = emptyList()
+                            }
                             _transcriptionState.update {
                                 it.copy(
                                     isRunning = false,
@@ -778,17 +781,24 @@ class StudioViewModel(
     }
 
     fun exportSrtToUri(uri: Uri, useTeluguTarget: Boolean) {
-        val segments = activeTranscript.value
-        if (segments.isEmpty()) {
-            showError("Add or transcribe at least one segment before exporting SRT.")
+        val projectId = activeProjectIdFlow.value ?: run {
+            showError("Create or select a project before exporting SRT.")
             return
         }
         viewModelScope.launch {
             try {
+                // Read authoritative rows directly from Room so exports never snapshot a stale StateFlow.
+                val segments = withContext(Dispatchers.IO) {
+                    projectRepository.getTranscriptSegments(projectId)
+                }
+                if (segments.isEmpty()) {
+                    showError("Add or transcribe at least one segment before exporting SRT.")
+                    return@launch
+                }
                 val content = SrtFormatter.format(segments, useTeluguTarget)
-                appContext.contentResolver.openOutputStream(uri)?.use { stream ->
-                    stream.write(content.toByteArray(Charsets.UTF_8))
-                } ?: throw IllegalStateException("Could not open destination file for writing.")
+                withContext(Dispatchers.IO) {
+                    writeTextTruncating(uri, content)
+                }
                 showStatus("Exported ${segments.size} segment(s) to SRT subtitle file.")
             } catch (ex: Exception) {
                 showError(ex.message ?: "Failed to export SRT file.")
@@ -797,21 +807,39 @@ class StudioViewModel(
     }
 
     fun exportJsonToUri(uri: Uri) {
-        val segments = activeTranscript.value
-        if (segments.isEmpty()) {
-            showError("Add or transcribe at least one segment before exporting JSON.")
+        val projectId = activeProjectIdFlow.value ?: run {
+            showError("Create or select a project before exporting JSON.")
             return
         }
         viewModelScope.launch {
             try {
-                val content = TranscriptJsonExporter.format(activeProject.value, segments)
-                appContext.contentResolver.openOutputStream(uri)?.use { stream ->
-                    stream.write(content.toByteArray(Charsets.UTF_8))
-                } ?: throw IllegalStateException("Could not open destination file for writing.")
+                // Read authoritative rows directly from Room so exports never snapshot a stale StateFlow.
+                val (project, segments) = withContext(Dispatchers.IO) {
+                    projectRepository.getProject(projectId) to projectRepository.getTranscriptSegments(projectId)
+                }
+                if (segments.isEmpty()) {
+                    showError("Add or transcribe at least one segment before exporting JSON.")
+                    return@launch
+                }
+                val content = TranscriptJsonExporter.format(project, segments)
+                withContext(Dispatchers.IO) {
+                    writeTextTruncating(uri, content)
+                }
                 showStatus("Exported ${segments.size} segment(s) to JSON transcript file.")
             } catch (ex: Exception) {
                 showError(ex.message ?: "Failed to export JSON file.")
             }
+        }
+    }
+
+    private fun writeTextTruncating(uri: Uri, content: String) {
+        val stream = runCatching {
+            appContext.contentResolver.openOutputStream(uri, "wt")
+        }.getOrNull() ?: appContext.contentResolver.openOutputStream(uri, "w")
+            ?: throw IllegalStateException("Could not open destination file for writing.")
+        stream.use { out ->
+            out.write(content.toByteArray(Charsets.UTF_8))
+            out.flush()
         }
     }
 

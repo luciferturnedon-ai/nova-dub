@@ -33,10 +33,10 @@ object SrtFormatter {
         if (ordered.isEmpty()) return ""
         return buildString {
             ordered.forEachIndexed { index, segment ->
-                val text = if (useTeluguTarget && segment.targetText.isNotBlank()) {
-                    segment.targetText.trim()
-                } else {
-                    segment.sourceText.trim()
+                val text = when {
+                    useTeluguTarget && segment.targetText.isNotBlank() -> segment.targetText.trim()
+                    segment.sourceText.isNotBlank() -> segment.sourceText.trim()
+                    else -> segment.targetText.trim()
                 }
                 appendLine(index + 1)
                 appendLine("${formatSrtTimestamp(segment.startMs)} --> ${formatSrtTimestamp(segment.endMs)}")

@@ -134,4 +134,22 @@ class AiModulesTest {
         assertTrue(json.contains("line 1\\nnote"))
         assertTrue(json.contains("\"startTimestamp\": \"00:00:01,000\""))
     }
+
+    @Test
+    fun srtAndJsonExporters_matchExactSegmentCountAndFallbackOnBlankSource() {
+        val segments = listOf(
+            TranscriptSegment("s1", "p1", 0, 0L, 2_000L, "Speaker 1", "First line", "", "", 0L),
+            TranscriptSegment("s2", "p1", 1, 2_100L, 4_500L, "Speaker 1", "", "రెండవ లైన్", "", 0L),
+            TranscriptSegment("s3", "p1", 2, 5_000L, 7_250L, "Speaker 1", "Third line", "", "", 0L)
+        )
+        val srt = SrtFormatter.format(segments, useTeluguTarget = false)
+        val cueBlocks = srt.trim().split(Regex("\\r?\\n\\r?\\n")).filter { it.isNotBlank() }
+        assertEquals(3, cueBlocks.size)
+        assertTrue(srt.contains("రెండవ లైన్"))
+        assertTrue(srt.contains("00:00:05,000 --> 00:00:07,250"))
+
+        val json = com.novadub.core.model.TranscriptJsonExporter.format(null, segments)
+        assertTrue(json.contains("\"segmentCount\": 3"))
+        assertEquals(3, Regex("\"id\":").findAll(json).count())
+    }
 }

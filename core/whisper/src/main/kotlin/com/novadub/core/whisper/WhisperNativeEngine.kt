@@ -22,6 +22,7 @@ data class NativeWhisperSegment(
 class WhisperNativeEngine {
 
     private val activeHandle = AtomicLong(0L)
+    private val handleLock = Any()
 
     val isAvailable: Boolean
         get() = libraryLoaded
@@ -36,7 +37,9 @@ class WhisperNativeEngine {
         release()
         val handle = nativeInitContext(modelFilePath)
         if (handle != 0L) {
-            activeHandle.set(handle)
+            synchronized(handleLock) {
+                activeHandle.set(handle)
+            }
             return true
         }
         return false
@@ -77,9 +80,11 @@ class WhisperNativeEngine {
     }
 
     fun requestAbort() {
-        val handle = activeHandle.get()
-        if (handle != 0L && libraryLoaded) {
-            nativeRequestAbort(handle)
+        synchronized(handleLock) {
+            val handle = activeHandle.get()
+            if (handle != 0L && libraryLoaded) {
+                nativeRequestAbort(handle)
+            }
         }
     }
 
@@ -88,9 +93,11 @@ class WhisperNativeEngine {
         else "Native library unavailable: ${libraryLoadError ?: "unknown"}"
 
     fun release() {
-        val handle = activeHandle.getAndSet(0L)
-        if (handle != 0L && libraryLoaded) {
-            nativeFreeContext(handle)
+        synchronized(handleLock) {
+            val handle = activeHandle.getAndSet(0L)
+            if (handle != 0L && libraryLoaded) {
+                nativeFreeContext(handle)
+            }
         }
     }
 

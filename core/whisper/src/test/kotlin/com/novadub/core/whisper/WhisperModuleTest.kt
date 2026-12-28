@@ -42,4 +42,24 @@ class WhisperModuleTest {
             assertTrue("Expected MIT license attribution for ${spec.id}", spec.license.contains("MIT"))
         }
     }
+
+    @Test
+    fun chunkMerger_preservesExactMillisecondOffsetsAndDropsExactDuplicates() {
+        val chunkA = 0L to listOf(
+            NativeWhisperSegment("Good morning everyone.", 1_150L, 3_420L),
+            NativeWhisperSegment("Welcome back to the channel.", 58_200L, 60_000L)
+        )
+        val chunkB = 58_000L to listOf(
+            NativeWhisperSegment("Welcome back to the channel.", 200L, 2_000L),
+            NativeWhisperSegment("Let us dive right in.", 2_450L, 4_780L)
+        )
+        val merged = SegmentChunkMerger.merge("p-audit", listOf(chunkA, chunkB), nowEpochMs = 1L)
+        assertEquals(3, merged.size)
+        assertEquals(1_150L, merged[0].startMs)
+        assertEquals(3_420L, merged[0].endMs)
+        assertEquals(58_200L, merged[1].startMs)
+        assertEquals(60_000L, merged[1].endMs)
+        assertEquals(60_450L, merged[2].startMs)
+        assertEquals(62_780L, merged[2].endMs)
+    }
 }

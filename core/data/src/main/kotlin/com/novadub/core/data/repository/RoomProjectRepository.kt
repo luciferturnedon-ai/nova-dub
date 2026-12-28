@@ -294,6 +294,9 @@ class RoomProjectRepository(
         StudioResult.Error(ex.message ?: "Failed to save last screen.", StudioErrorCode.DATABASE_ERROR, ex)
     }
 
+    override suspend fun getTranscriptSegments(projectId: String): List<TranscriptSegment> =
+        transcriptDao.getSegments(projectId).map { it.toDomain() }
+
     override suspend fun upsertTranscriptSegment(segment: TranscriptSegment): StudioResult<Unit> {
         if (segment.startMs < 0L || segment.endMs <= segment.startMs) {
             return StudioResult.Error(

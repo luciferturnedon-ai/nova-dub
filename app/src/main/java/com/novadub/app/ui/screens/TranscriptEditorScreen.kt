@@ -503,8 +503,10 @@ private fun SegmentEditorDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val sMs = ((startSec.toDoubleOrNull() ?: -1.0) * 1000.0).toLong()
-                    val eMs = ((endSec.toDoubleOrNull() ?: -1.0) * 1000.0).toLong()
+                    val parsedStart = startSec.trim().toDoubleOrNull()
+                    val parsedEnd = endSec.trim().toDoubleOrNull()
+                    val sMs = parsedStart?.let { kotlin.math.round(it * 1000.0).toLong() } ?: -1L
+                    val eMs = parsedEnd?.let { kotlin.math.round(it * 1000.0).toLong() } ?: -1L
                     when {
                         sMs < 0L || eMs <= sMs -> validationError = "End time must be greater than start time."
                         englishText.isBlank() && teluguText.isBlank() -> validationError = "Enter English or Telugu text."

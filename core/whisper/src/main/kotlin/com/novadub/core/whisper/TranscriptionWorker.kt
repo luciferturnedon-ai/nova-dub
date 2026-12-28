@@ -76,11 +76,11 @@ class TranscriptionWorker(
                 is StudioResult.Success -> {
                     val db = NovaDubDatabase.create(applicationContext)
                     val transcriptDao = db.transcriptDao()
+                    val entities = result.data.map { it.toEntity() }
                     if (replaceExisting) {
-                        transcriptDao.deleteSegmentsForProject(projectId)
-                    }
-                    result.data.forEach { seg ->
-                        transcriptDao.upsertSegment(seg.toEntity())
+                        transcriptDao.replaceSegmentsForProject(projectId, entities)
+                    } else {
+                        transcriptDao.upsertSegments(entities)
                     }
                     Result.success(
                         workDataOf(

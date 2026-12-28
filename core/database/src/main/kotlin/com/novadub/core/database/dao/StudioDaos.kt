@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.novadub.core.database.entity.TranscriptSegmentEntity
 import com.novadub.core.database.entity.VoiceAssignmentEntity
 import kotlinx.coroutines.flow.Flow
@@ -19,11 +20,22 @@ interface TranscriptDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSegment(entity: TranscriptSegmentEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSegments(entities: List<TranscriptSegmentEntity>)
+
     @Query("DELETE FROM transcript_segments WHERE id = :segmentId")
     suspend fun deleteSegmentById(segmentId: String)
 
     @Query("DELETE FROM transcript_segments WHERE projectId = :projectId")
     suspend fun deleteSegmentsForProject(projectId: String)
+
+    @Transaction
+    suspend fun replaceSegmentsForProject(projectId: String, segments: List<TranscriptSegmentEntity>) {
+        deleteSegmentsForProject(projectId)
+        if (segments.isNotEmpty()) {
+            upsertSegments(segments)
+        }
+    }
 }
 
 @Dao

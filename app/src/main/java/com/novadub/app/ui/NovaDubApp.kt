@@ -294,7 +294,7 @@ fun NovaDubApp(viewModel: StudioViewModel) {
                                 onRestoreSegment = viewModel::restoreDeletedSegment,
                                 onRestoreLastDeleted = viewModel::restoreLastDeletedSegment,
                                 onSeekTo = { ms ->
-                                    viewModel.playerController.seekTo(ms)
+                                    viewModel.playerController.seekToWithUri(activeProject?.videoAsset?.uriString, ms)
                                     navigateTo(StudioDestination.VIDEO_PREVIEW)
                                 },
                                 onExportSrt = viewModel::exportSrtToUri,
@@ -322,7 +322,7 @@ fun NovaDubApp(viewModel: StudioViewModel) {
                                 playbackState = playbackState,
                                 isWideLayout = useSideRail,
                                 onTogglePlay = { viewModel.playerController.togglePlayPause() },
-                                onSeekTo = { ms -> viewModel.playerController.seekTo(ms) },
+                                onSeekTo = { ms -> viewModel.playerController.seekToWithUri(activeProject?.videoAsset?.uriString, ms) },
                                 onOpenTranscript = { navigateTo(StudioDestination.TRANSCRIPT_EDITOR) },
                                 onOpenDashboard = { navigateTo(StudioDestination.DASHBOARD) }
                             )

@@ -33,6 +33,7 @@ data class StudioPlaybackState(
 class StudioPlayerController(context: Context) {
     private val appContext = context.applicationContext
     private var _exoPlayer: ExoPlayer? = null
+    private var pendingSeekPositionMs: Long? = null
 
     val exoPlayer: ExoPlayer
         get() = _exoPlayer ?: ExoPlayer.Builder(appContext).build().also { player ->
@@ -50,6 +51,14 @@ class StudioPlayerController(context: Context) {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             val player = _exoPlayer ?: return
+            if (playbackState == Player.STATE_READY) {
+                pendingSeekPositionMs?.let { pending ->
+                    pendingSeekPositionMs = null
+                    val max = player.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+                    val clamped = pending.coerceIn(0L, max)
+                    player.seekTo(clamped)
+                }
+            }
             _state.update {
                 it.copy(
                     isBuffering = playbackState == Player.STATE_BUFFERING,
@@ -85,12 +94,13 @@ class StudioPlayerController(context: Context) {
             return
         }
         val player = exoPlayer
+        val preservedSeek = pendingSeekPositionMs
         _state.update {
             it.copy(
                 loadedUri = uriString,
                 errorMessage = null,
                 isBuffering = true,
-                currentPositionMs = 0L,
+                currentPositionMs = preservedSeek?.coerceAtLeast(0L) ?: 0L,
                 durationMs = 0L
             )
         }
@@ -134,10 +144,31 @@ class StudioPlayerController(context: Context) {
         _exoPlayer?.pause()
     }
 
+    /**
+     * Ensures [uriString] (if provided) is loaded, then seeks accurately in milliseconds.
+     * If ExoPlayer is not yet initialized or prepared, queues the seek and applies it on STATE_READY.
+     */
+    fun seekToWithUri(uriString: String?, positionMs: Long) {
+        val safeTarget = positionMs.coerceAtLeast(0L)
+        if (!uriString.isNullOrBlank() && (_exoPlayer == null || _state.value.loadedUri != uriString || _state.value.errorMessage != null)) {
+            pendingSeekPositionMs = safeTarget
+            loadUri(uriString)
+            return
+        }
+        seekTo(safeTarget)
+    }
+
     fun seekTo(positionMs: Long) {
-        val player = _exoPlayer ?: return
+        val safeTarget = positionMs.coerceAtLeast(0L)
+        val player = _exoPlayer
+        if (player == null || player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_BUFFERING) {
+            pendingSeekPositionMs = safeTarget
+            _state.update { it.copy(currentPositionMs = safeTarget) }
+            return
+        }
+        pendingSeekPositionMs = null
         val max = player.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
-        val target = positionMs.coerceIn(0L, max)
+        val target = safeTarget.coerceIn(0L, max)
         player.seekTo(target)
         _state.update { it.copy(currentPositionMs = target) }
     }
@@ -165,6 +196,7 @@ class StudioPlayerController(context: Context) {
     }
 
     fun release() {
+        pendingSeekPositionMs = null
         _exoPlayer?.removeListener(listener)
         _exoPlayer?.release()
         _exoPlayer = null

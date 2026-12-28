@@ -64,6 +64,7 @@ interface ProjectRepository {
     suspend fun updateLastOpenedScreen(projectId: String, screenRoute: String): StudioResult<Unit>
 
     // Transcript CRUD (manual Phase 1 editing, persisted in Room)
+    suspend fun getTranscriptSegments(projectId: String): List<TranscriptSegment>
     suspend fun upsertTranscriptSegment(segment: TranscriptSegment): StudioResult<Unit>
     suspend fun deleteTranscriptSegment(segmentId: String): StudioResult<Unit>
 
