@@ -2,10 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-      Phase 1 intentionally declares NO unnecessary runtime permissions:
+      Minimal permissions:
       - Video import uses Android Storage Access Framework (no READ_EXTERNAL_STORAGE needed).
-      - No INTERNET permission in Phase 1 (local-first; no downloads or cloud uploads yet).
+      - INTERNET is used ONLY when the user explicitly confirms downloading an open-source
+        Whisper GGML model in Model Manager. Transcription itself runs 100% offline on device.
     -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <supports-screens
         android:smallScreens="true"

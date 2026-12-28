@@ -1,4 +1,4 @@
-name: Android CI — Build & Test
+name: Android CI — Build, Test & Release
 
 on:
   push:
@@ -9,6 +9,13 @@ on:
 
 permissions:
   contents: write
+
+env:
+  WHISPER_TAG: v1.9.6
+  NDK_VERSION: 27.2.12479018
+  CMAKE_VERSION: 3.22.1
+  APK_NAME: nova-dub-v0.2.0-phase2-debug.apk
+  RELEASE_TAG: v0.2.0-phase2
 
 jobs:
   build-and-test:
@@ -23,6 +30,24 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Install Android NDK and CMake
+        run: |
+          SDKMGR="$(command -v sdkmanager || echo "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager")"
+          yes | "${SDKMGR}" --licenses >/dev/null || true
+          "${SDKMGR}" "ndk;${NDK_VERSION}" "cmake;${CMAKE_VERSION}"
+
+      - name: Cache official whisper.cpp (${{ env.WHISPER_TAG }})
+        id: cache-whisper
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/whisper.cpp
+          key: whisper-cpp-${{ env.WHISPER_TAG }}
+
+      - name: Checkout official ggml-org/whisper.cpp (${{ env.WHISPER_TAG }})
+        if: steps.cache-whisper.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "${WHISPER_TAG}" https://github.com/ggml-org/whisper.cpp.git "${RUNNER_TEMP}/whisper.cpp"
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
@@ -30,19 +55,23 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests
-        run: ./gradlew :core:ai:test :core:data:testDebugUnitTest --stacktrace
+        run: |
+          ./gradlew :core:ai:test :core:data:testDebugUnitTest :core:media:testDebugUnitTest :core:whisper:testDebugUnitTest \
+            -PWHISPER_CPP_SOURCE_DIR="${RUNNER_TEMP}/whisper.cpp" --stacktrace
 
-      - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+      - name: Build Debug APK (with native whisper.cpp)
+        run: |
+          ./gradlew :app:assembleDebug \
+            -PWHISPER_CPP_SOURCE_DIR="${RUNNER_TEMP}/whisper.cpp" --stacktrace
 
       - name: Prepare versioned APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk nova-dub-v0.1.0-phase1-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk "${APK_NAME}"
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: nova-dub-debug-apk
-          path: nova-dub-v0.1.0-phase1-debug.apk
+          name: nova-dub-phase2-debug-apk
+          path: ${{ env.APK_NAME }}
           retention-days: 30
 
       - name: Publish direct-download GitHub Release APK
@@ -50,11 +79,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view v0.1.0-phase1 >/dev/null 2>&1; then
-            gh release upload v0.1.0-phase1 nova-dub-v0.1.0-phase1-debug.apk --clobber
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" "${APK_NAME}" --clobber
           else
-            gh release create v0.1.0-phase1 nova-dub-v0.1.0-phase1-debug.apk \
-              --title "NOVA DUB v0.1.0-phase1 (Debug APK)" \
-              --notes "Phase 1 foundation Android tablet build (English → Telugu AI video dubbing studio). Direct installable debug APK for Android 8.0+ (API 26+). Zero runtime permissions; no AI models bundled yet." \
+            gh release create "${RELEASE_TAG}" "${APK_NAME}" \
+              --title "NOVA DUB ${RELEASE_TAG} (Audio Extraction + Offline Whisper.cpp)" \
+              --notes "Phase 2 Android tablet debug APK featuring real MediaExtractor/MediaCodec 16 kHz mono PCM WAV audio extraction, official ggml-org/whisper.cpp v1.9.6 NDK/JNI integration, app-private Model Manager (tiny.en / base.en with SHA-256 verification), WorkManager background transcription, and upgraded Transcript Editor (restore deleted segments + SRT & JSON export). Telugu translation remains deferred to Phase 3." \
               --prerelease
           fi

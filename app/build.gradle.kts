@@ -12,8 +12,8 @@ android {
         applicationId = "com.novadub.app"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0-phase1"
+        versionCode = 2
+        versionName = "0.2.0-phase2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -59,6 +59,7 @@ dependencies {
     implementation(project(":core:database"))
     implementation(project(":core:data"))
     implementation(project(":core:media"))
+    implementation(project(":core:whisper"))
     implementation(project(":core:designsystem"))
 
     implementation(libs.androidx.core.ktx)

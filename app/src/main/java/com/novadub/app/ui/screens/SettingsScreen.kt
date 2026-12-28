@@ -184,8 +184,8 @@ fun SettingsScreen(
                     onCheckedChange = { checked -> onUpdateSettings { it.copy(highContrastDarkMode = checked) } }
                 )
                 SettingsToggleRow(
-                    title = "Show Phase 1 Status Banner",
-                    description = "Displays the foundation status banner on the Dashboard.",
+                    title = "Show Phase Status Banner",
+                    description = "Displays the current development phase status banner on the Dashboard.",
                     checked = settings.showPhase1Notices,
                     onCheckedChange = { checked -> onUpdateSettings { it.copy(showPhase1Notices = checked) } }
                 )
@@ -198,8 +198,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 MetadataRow("Application", "NOVA DUB Studio")
                 MetadataRow("Version", BuildConfig.VERSION_NAME)
-                MetadataRow("Architecture", "Kotlin · Compose · Media3 · Room · WorkManager")
-                MetadataRow("Permissions Declared", "None (SAF Read-Only, Offline Phase 1)")
+                MetadataRow("Architecture", "Kotlin · Compose · Media3 · Room · WorkManager · whisper.cpp")
+                MetadataRow("Permissions Declared", "INTERNET only (user-approved model downloads; offline STT)")
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StudioSecondaryButton(

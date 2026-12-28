@@ -1,0 +1,2 @@
+-keep class com.novadub.core.whisper.WhisperNativeEngine { *; }
+-keep interface com.novadub.core.whisper.NativeProgressListener { *; }

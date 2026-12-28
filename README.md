@@ -1,69 +1,59 @@
-# NOVA DUB — AI Video Dubbing Studio (Android Tablet · Phase 1)
+# NOVA DUB — AI Video Dubbing Studio (Android Tablet · Phase 2)
 
-**NOVA DUB** is a native Android tablet application foundation designed to convert **English movies and short videos into Telugu (`te-IN`) dubbed videos** using free, open-source, privacy-first AI technologies.
+**NOVA DUB** is a native Android tablet application that converts **English movies and short videos into Telugu (`te-IN`) dubbed videos** using free, open-source, local-first AI technologies.
 
-> **Status: Phase 1 Foundation Complete (Stopped Before AI Model Integration)**
-> No unverified AI models are downloaded or bundled, and no AI output is faked. All 11 AI/media pipeline modules are architected as clean, swappable interfaces inside `:core:ai`.
-
----
-
-## Key Features (Working in Phase 1)
-
-- **Studio Dark Tablet UI** (Jetpack Compose, responsive Navigation Rail for landscape/portrait tablets + Bottom Bar on compact phones)
-- **All 12 Studio Screens**:
-  1. Dashboard (KPI tiles, search/filter, recent projects, rename/duplicate/delete/preview)
-  2. New Project Creation (format, English variant, Telugu dialogue register, 1080p/4K target, local/hybrid privacy mode, optional SAF video)
-  3. Video Import & File Selection (Android Storage Access Framework `OpenDocument`, persistable read-only URI permission, real `MediaMetadataRetriever` metadata, recovery relink)
-  4. Video Preview & Playback (Android Media3 ExoPlayer with seek ±10s, scrub bar, speed 0.75x–2.0x, mute toggle, stream inspector)
-  5. Language Configuration (EN source dialect, TE register, pacing tolerance, subtitle toggle, persisted in Room)
-  6. Dubbing Workspace (unified Media3 monitor, tool shortcuts, honest 13-stage pipeline readiness registry)
-  7. Transcript Editor (manual bilingual EN/TE CRUD persisted in Room, tap-to-seek video, real `.SRT` export via SAF)
-  8. Voice Studio (natural Telugu AI voice preset catalog — **no voice cloning**, speaker slot assignments, rate/gain/lock persisted in Room)
-  9. Multi-Track Timeline (zoomable ruler, synced Media3 playhead, mute/lock controls, real video & transcript clip blocks)
-  10. Export Settings & Progress (1080p Full HD / 4K Ultra HD presets, MP4/MKV, LGPL/GPL codec selection, mix sliders, SAF output picker, live `FfmpegCommandBuilder` preview)
-  11. Model Manager (real tablet storage/RAM/CPU ABI diagnostics + planned open-source model catalog)
-  12. Application Settings (local-first defaults, explicit dual cloud consent OFF by default, zero hardcoded API keys, FFmpeg license profile, high-contrast dark mode, cache clear)
-- **Project Recovery & Source Preservation**: Original video files are never modified, moved, or deleted. `MediaHealthCheckWorker` (WorkManager) verifies persisted SAF URI access in the background.
-- **Minimal Permissions**: Phase 1 declares **zero runtime permissions** (no `READ_EXTERNAL_STORAGE`, no `INTERNET`).
-
-## Planned Open-Source AI Stack (Phase 2 — Pending Approval)
-
-- **Speech Recognition (EN)**: `whisper.cpp` (MIT)
-- **Translation (EN → TE)**: AI4Bharat `IndicTrans2` (MIT)
-- **Natural Telugu TTS**: AI4Bharat `IndicF5` / `Indic-Speak` or another verified compatible open-source Telugu model (no voice cloning)
-- **Media Processing**: FFmpeg (LGPL-compliant default / optional GPL build)
-
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/FFMPEG_LICENSING.md](docs/FFMPEG_LICENSING.md) for details.
+> **Status: Phase 2 Implemented (Audio Extraction + Offline Whisper.cpp Speech Recognition)**
+> Telugu translation (`IndicTrans2`), Telugu TTS, and FFmpeg rendering remain intentionally deferred until Phase 2 is approved. No AI output is faked and no large model weights are bundled in the APK.
 
 ---
+
+## Working Features
+
+### Phase 2 (New)
+- **Real English Audio Extraction (`:core:media`):**
+  - `AudioExtractionService` using Android `MediaExtractor` + `MediaCodec` (MP4 / MKV / MOV / WebM when supported by device codecs).
+  - Streams arbitrary source sample rates & channel counts (mono, stereo, 5.1, 7.1; 16-bit & float PCM) through `AudioResampler` into **16 kHz, mono, signed 16-bit PCM WAV** via `WavFileWriter`.
+  - Constant-memory streaming design (never loads entire movies into RAM), preserves source videos untouched, checks free disk space, supports cancellation & temp-file cleanup.
+- **Real Offline Speech Recognition (`:core:whisper`):**
+  - Native C/C++ integration with official **`ggml-org/whisper.cpp` (`v1.9.6`)** via Android NDK, CMake, and JNI (`nova_whisper_jni.cpp`).
+  - Native `progress_callback` and `abort_callback` wired directly to Kotlin & WorkManager cancellation.
+  - Chunked long-movie processing via `WavChunkReader` (60s windows, 2s overlap) + `SegmentChunkMerger` chronological overlap deduplication.
+  - Background WorkManager execution (`TranscriptionWorker`) with duplicate-job prevention (`ExistingWorkPolicy.KEEP`) and Room persistence.
+- **Whisper Model Manager:**
+  - Verified open-source English GGML models (downloaded **only after explicit user confirmation**, stored in app-private storage):
+    - **`tiny.en`** (`ggml-tiny.en.bin`, `74.1 MB`, MIT License, SHA-256 `921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f`)
+    - **`base.en`** (`ggml-base.en.bin`, `141.1 MB`, MIT License, SHA-256 `a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002`)
+  - Live download progress, cancel, free-storage guard, SHA-256 integrity verification, model selection, and deletion.
+- **Upgraded Transcript Editor:**
+  - Inline **Extract Audio**, **Download Model**, **Transcribe English**, progress bar, **Cancel**, **Retry**.
+  - Editable English dialogue, start/end timestamps, tap-to-play/seek in Media3, manual add, **Delete & Restore** (Recently Deleted panel), **SRT export**, and **JSON export** via SAF.
+
+### Phase 1 (Preserved)
+- All 12 responsive tablet screens (Studio Dark & High-Contrast Dark).
+- Full Room project management (create, rename, duplicate metadata, delete, recovery).
+- SAF video import & Android Media3 ExoPlayer preview.
+- Language config, Voice Studio (natural Telugu presets — no voice cloning), Multi-Track Timeline, Export presets + LGPL/GPL `FfmpegCommandBuilder` preview.
+
+## Permissions
+- **`INTERNET` only** — used solely when the user explicitly confirms downloading a Whisper model in Model Manager. Transcription itself runs 100% offline. No `READ_EXTERNAL_STORAGE` required (uses SAF).
 
 ## Build & Test Instructions
-
-### Prerequisites
-- Android Studio Ladybug / Koala or newer (or CLI with JDK 21 + Android SDK API 35)
-- Android tablet or emulator running Android 8.0+ (API 26+)
-
-### Run Unit Tests
 ```bash
-./gradlew testDebugUnitTest :core:ai:test
-```
+# Optional: clone whisper.cpp v1.9.6 locally to skip CMake FetchContent download
+git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper.cpp
 
-### Build Debug APK
-```bash
-./gradlew assembleDebug
-```
-The compiled debug APK will be located at:
-```
-app/build/outputs/apk/debug/app-debug.apk
-```
+# Run unit tests across all testable modules
+./gradlew :core:ai:test :core:data:testDebugUnitTest :core:media:testDebugUnitTest :core:whisper:testDebugUnitTest \
+  -PWHISPER_CPP_SOURCE_DIR=/tmp/whisper.cpp
 
-### Install on Connected Tablet via ADB
-```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+# Build debug APK (compiles native whisper.cpp for arm64-v8a, armeabi-v7a, x86_64)
+./gradlew :app:assembleDebug -PWHISPER_CPP_SOURCE_DIR=/tmp/whisper.cpp
 ```
+*(If `-PWHISPER_CPP_SOURCE_DIR` is omitted, CMake automatically fetches `ggml-org/whisper.cpp` tag `v1.9.6` via `FetchContent`.)*
 
----
-
-## Phase 1 Verification Notes
-- Unit tests cover project CRUD, validation, recovery, duplication, language clamping, FFmpeg LGPL/GPL rules, consent-gated cloud adapter, voice lock preservation, honest `FEATURE_PLANNED` adapter stubs, and SRT export formatting.
-- Zero hardcoded secrets, zero paid API requirements, zero fake AI processing.
+## How to Download Models Inside the App
+1. Install the APK on your Android tablet (Android 8.0+ / API 26+).
+2. Open **Model Manager** from the left navigation rail.
+3. Review free storage & RAM recommendations, tap **Download Whisper Model** on `tiny.en` (fast) or `base.en` (higher accuracy), and confirm the dialog.
+4. Wait for download + automatic SHA-256 verification.
+5. Open a project with an imported English video → **Dubbing Workspace** (or **Transcript Editor**) → **Extract Audio** → **Transcribe English**.

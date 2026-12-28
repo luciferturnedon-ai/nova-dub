@@ -5,12 +5,16 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import com.novadub.app.AppContainer
 import com.novadub.core.ai.registry.PipelineRegistry
 import com.novadub.core.data.repository.CreateProjectParams
 import com.novadub.core.data.repository.ProjectRepository
 import com.novadub.core.data.repository.SettingsRepository
 import com.novadub.core.data.saf.SafVideoImporter
+import com.novadub.core.media.audio.AudioExtractionService
+import com.novadub.core.media.audio.WavChunkReader
 import com.novadub.core.media.player.StudioPlaybackState
 import com.novadub.core.media.player.StudioPlayerController
 import com.novadub.core.media.worker.MediaHealthCheckWorker
@@ -19,15 +23,23 @@ import com.novadub.core.model.ContentType
 import com.novadub.core.model.DubProject
 import com.novadub.core.model.ExportResolution
 import com.novadub.core.model.ExportSettings
+import com.novadub.core.model.ExtractedAudioAsset
 import com.novadub.core.model.LanguageRegister
 import com.novadub.core.model.ProcessingMode
 import com.novadub.core.model.SourceLanguage
 import com.novadub.core.model.SrtFormatter
 import com.novadub.core.model.StudioResult
+import com.novadub.core.model.TranscriptJsonExporter
 import com.novadub.core.model.TranscriptSegment
 import com.novadub.core.model.VideoAsset
 import com.novadub.core.model.VoiceAssignment
+import com.novadub.core.model.WhisperModelStatus
+import com.novadub.core.whisper.TranscriptionWorker
+import com.novadub.core.whisper.WhisperModelManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,7 +49,26 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
+
+data class AudioExtractionUiState(
+    val isExtracting: Boolean = false,
+    val progress: Float = 0f,
+    val message: String = "",
+    val errorMessage: String? = null,
+    val extractedAsset: ExtractedAudioAsset? = null
+)
+
+data class TranscriptionUiState(
+    val isRunning: Boolean = false,
+    val progress: Float = 0f,
+    val message: String = "",
+    val currentChunk: Int = 0,
+    val totalChunks: Int = 0,
+    val errorMessage: String? = null,
+    val lastCompletedSegmentCount: Int? = null
+)
 
 data class StudioUiState(
     val activeProjectId: String? = null,
@@ -54,12 +85,25 @@ class StudioViewModel(
     private val projectRepository: ProjectRepository,
     private val settingsRepository: SettingsRepository,
     private val safVideoImporter: SafVideoImporter,
+    private val audioExtractionService: AudioExtractionService,
+    val whisperModelManager: WhisperModelManager,
     val playerController: StudioPlayerController,
     val pipelineRegistry: PipelineRegistry
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(StudioUiState())
     val uiState: StateFlow<StudioUiState> = _uiState.asStateFlow()
+
+    private val _extractionState = MutableStateFlow(AudioExtractionUiState())
+    val extractionState: StateFlow<AudioExtractionUiState> = _extractionState.asStateFlow()
+
+    private val _transcriptionState = MutableStateFlow(TranscriptionUiState())
+    val transcriptionState: StateFlow<TranscriptionUiState> = _transcriptionState.asStateFlow()
+
+    private val _deletedSegments = MutableStateFlow<List<TranscriptSegment>>(emptyList())
+    val deletedSegments: StateFlow<List<TranscriptSegment>> = _deletedSegments.asStateFlow()
+
+    val whisperModels: StateFlow<List<WhisperModelStatus>> = whisperModelManager.modelStatuses
 
     val projects: StateFlow<List<DubProject>> = projectRepository.observeProjects()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -69,6 +113,10 @@ class StudioViewModel(
     val playbackState: StateFlow<StudioPlaybackState> = playerController.state
 
     private val activeProjectIdFlow = MutableStateFlow<String?>(null)
+
+    private var extractionJob: Job? = null
+    private var modelDownloadJob: Job? = null
+    private var transcriptionObserverJob: Job? = null
 
     val activeProject: StateFlow<DubProject?> = activeProjectIdFlow
         .flatMapLatest { id ->
@@ -89,6 +137,7 @@ class StudioViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
+        whisperModelManager.refresh()
         viewModelScope.launch {
             projects.collect { list ->
                 val current = activeProjectIdFlow.value
@@ -105,6 +154,10 @@ class StudioViewModel(
     fun selectProject(projectId: String, verifyUri: Boolean = true) {
         activeProjectIdFlow.value = projectId
         _uiState.update { it.copy(activeProjectId = projectId, errorMessage = null) }
+        _deletedSegments.value = emptyList()
+        refreshExtractedAudioForProject(projectId)
+        observeTranscriptionWork(projectId)
+
         if (verifyUri) {
             viewModelScope.launch {
                 val project = projectRepository.getProject(projectId) ?: return@launch
@@ -125,6 +178,295 @@ class StudioViewModel(
             }
         }
     }
+
+    private fun refreshExtractedAudioForProject(projectId: String) {
+        viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) {
+                val wav = audioExtractionService.defaultOutputFileForProject(projectId)
+                if (wav.exists() && wav.length() >= 44L) {
+                    runCatching {
+                        val meta = WavChunkReader(wav).readMetadata()
+                        val project = projectRepository.getProject(projectId)
+                        ExtractedAudioAsset(
+                            filePath = wav.absolutePath,
+                            sourceVideoUri = project?.videoAsset?.uriString.orEmpty(),
+                            sampleRateHz = meta.sampleRateHz,
+                            channels = meta.channels,
+                            bitsPerSample = meta.bitsPerSample,
+                            durationMs = meta.durationMs,
+                            fileSizeBytes = wav.length(),
+                            createdAtEpochMs = wav.lastModified()
+                        )
+                    }.getOrNull()
+                } else {
+                    null
+                }
+            }
+            if (activeProjectIdFlow.value == projectId) {
+                _extractionState.update { it.copy(extractedAsset = found, errorMessage = null) }
+            }
+        }
+    }
+
+    private fun observeTranscriptionWork(projectId: String) {
+        transcriptionObserverJob?.cancel()
+        transcriptionObserverJob = viewModelScope.launch {
+            val workManager = WorkManager.getInstance(appContext)
+            workManager.getWorkInfosForUniqueWorkFlow(TranscriptionWorker.uniqueWorkName(projectId))
+                .collect { infos ->
+                    val info = infos.firstOrNull() ?: run {
+                        _transcriptionState.value = TranscriptionUiState()
+                        return@collect
+                    }
+                    when (info.state) {
+                        WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> {
+                            _transcriptionState.update {
+                                it.copy(
+                                    isRunning = true,
+                                    progress = 0.02f,
+                                    message = "Queued offline whisper.cpp transcription job…",
+                                    errorMessage = null
+                                )
+                            }
+                        }
+                        WorkInfo.State.RUNNING -> {
+                            val pct = info.progress.getInt(TranscriptionWorker.KEY_PROGRESS_PCT, 0)
+                            val msg = info.progress.getString(TranscriptionWorker.KEY_MESSAGE)
+                                ?: "Running offline whisper.cpp inference…"
+                            val chunk = info.progress.getInt(TranscriptionWorker.KEY_CURRENT_CHUNK, 0)
+                            val total = info.progress.getInt(TranscriptionWorker.KEY_TOTAL_CHUNKS, 0)
+                            _transcriptionState.update {
+                                it.copy(
+                                    isRunning = true,
+                                    progress = (pct / 100f).coerceIn(0f, 1f),
+                                    message = msg,
+                                    currentChunk = chunk,
+                                    totalChunks = total,
+                                    errorMessage = null
+                                )
+                            }
+                        }
+                        WorkInfo.State.SUCCEEDED -> {
+                            val count = info.outputData.getInt(TranscriptionWorker.KEY_SEGMENT_COUNT, 0)
+                            val msg = info.outputData.getString(TranscriptionWorker.KEY_MESSAGE)
+                                ?: "Transcribed $count English segment(s)."
+                            _transcriptionState.update {
+                                it.copy(
+                                    isRunning = false,
+                                    progress = 1f,
+                                    message = msg,
+                                    errorMessage = null,
+                                    lastCompletedSegmentCount = count
+                                )
+                            }
+                        }
+                        WorkInfo.State.FAILED -> {
+                            val err = info.outputData.getString(TranscriptionWorker.KEY_ERROR)
+                                ?: "Offline transcription failed."
+                            _transcriptionState.update {
+                                it.copy(
+                                    isRunning = false,
+                                    progress = 0f,
+                                    message = "",
+                                    errorMessage = err
+                                )
+                            }
+                        }
+                        WorkInfo.State.CANCELLED -> {
+                            _transcriptionState.update {
+                                it.copy(
+                                    isRunning = false,
+                                    progress = 0f,
+                                    message = "Transcription cancelled.",
+                                    errorMessage = null
+                                )
+                            }
+                        }
+                    }
+                }
+        }
+    }
+
+    // --- Phase 2: Real English Audio Extraction (MediaExtractor + MediaCodec) ---
+
+    fun extractAudioForActiveProject() {
+        val project = activeProject.value ?: run {
+            showError("Create or select a project first.")
+            return
+        }
+        val videoAsset = project.videoAsset ?: run {
+            showError("Import an English video before extracting audio.")
+            return
+        }
+        if (extractionJob?.isActive == true) {
+            showStatus("Audio extraction is already running.")
+            return
+        }
+
+        extractionJob = viewModelScope.launch {
+            _extractionState.update {
+                it.copy(
+                    isExtracting = true,
+                    progress = 0.01f,
+                    message = "Preparing MediaExtractor & MediaCodec…",
+                    errorMessage = null
+                )
+            }
+            try {
+                val result = audioExtractionService.extractToWav(
+                    projectId = project.id,
+                    sourceVideoUri = videoAsset.uriString,
+                    onProgress = { fraction, msg ->
+                        _extractionState.update {
+                            it.copy(isExtracting = true, progress = fraction, message = msg)
+                        }
+                    }
+                )
+                when (result) {
+                    is StudioResult.Success -> {
+                        _extractionState.update {
+                            it.copy(
+                                isExtracting = false,
+                                progress = 1f,
+                                message = "Ready: ${result.data.formatSummary} (${result.data.formattedDuration}, ${result.data.formattedSize})",
+                                errorMessage = null,
+                                extractedAsset = result.data
+                            )
+                        }
+                        showStatus("Extracted 16 kHz mono WAV (${result.data.formattedSize}). Source video preserved.")
+                    }
+                    is StudioResult.Error -> {
+                        _extractionState.update {
+                            it.copy(
+                                isExtracting = false,
+                                progress = 0f,
+                                message = "",
+                                errorMessage = result.message
+                            )
+                        }
+                        showError(result.message)
+                    }
+                }
+            } catch (_: CancellationException) {
+                _extractionState.update {
+                    it.copy(
+                        isExtracting = false,
+                        progress = 0f,
+                        message = "Audio extraction cancelled.",
+                        errorMessage = null
+                    )
+                }
+                showStatus("Audio extraction cancelled; temporary file removed.")
+            }
+        }
+    }
+
+    fun cancelAudioExtraction() {
+        extractionJob?.cancel()
+        extractionJob = null
+    }
+
+    // --- Phase 2: Whisper Model Manager ---
+
+    fun downloadWhisperModel(modelId: String) {
+        if (modelDownloadJob?.isActive == true) {
+            showStatus("A model download is already in progress.")
+            return
+        }
+        modelDownloadJob = viewModelScope.launch {
+            try {
+                when (val result = whisperModelManager.downloadModel(modelId)) {
+                    is StudioResult.Success -> {
+                        showStatus("Downloaded and SHA-256 verified ${result.data.name}.")
+                    }
+                    is StudioResult.Error -> {
+                        showError(result.message)
+                    }
+                }
+            } catch (_: CancellationException) {
+                showStatus("Model download cancelled; partial file removed.")
+            }
+        }
+    }
+
+    fun cancelModelDownload() {
+        modelDownloadJob?.cancel()
+        modelDownloadJob = null
+    }
+
+    fun selectWhisperModel(modelId: String) {
+        whisperModelManager.selectModel(modelId)
+        showStatus("Selected Whisper model: $modelId")
+    }
+
+    fun verifyWhisperModel(modelId: String) {
+        viewModelScope.launch {
+            setLoading(true, "Verifying SHA-256 checksum for $modelId…")
+            val result = whisperModelManager.verifyModelChecksum(modelId)
+            setLoading(false)
+            when (result) {
+                is StudioResult.Success -> showStatus("SHA-256 checksum verified for $modelId.")
+                is StudioResult.Error -> showError(result.message)
+            }
+        }
+    }
+
+    fun deleteWhisperModel(modelId: String) {
+        when (val result = whisperModelManager.deleteModel(modelId)) {
+            is StudioResult.Success -> showStatus("Deleted model $modelId from app-private storage.")
+            is StudioResult.Error -> showError(result.message)
+        }
+    }
+
+    // --- Phase 2: Offline whisper.cpp Transcription via WorkManager ---
+
+    fun startTranscriptionForActiveProject(replaceExisting: Boolean = true) {
+        val project = activeProject.value ?: run {
+            showError("Create or select a project first.")
+            return
+        }
+        if (_transcriptionState.value.isRunning) {
+            showStatus("Transcription is already running for this project.")
+            return
+        }
+        val wavAsset = _extractionState.value.extractedAsset
+        if (wavAsset == null) {
+            showError("Extract audio (16 kHz mono WAV) before running Whisper transcription.")
+            return
+        }
+        val selectedModel = whisperModelManager.getSelectedModelId()
+        val modelFile = whisperModelManager.getVerifiedModelFile(selectedModel)
+        if (modelFile == null) {
+            showError("Model '$selectedModel' is not downloaded yet. Open Model Manager to download it.")
+            return
+        }
+
+        _transcriptionState.update {
+            it.copy(
+                isRunning = true,
+                progress = 0.01f,
+                message = "Starting offline whisper.cpp ($selectedModel)…",
+                errorMessage = null,
+                lastCompletedSegmentCount = null
+            )
+        }
+        TranscriptionWorker.enqueue(
+            context = appContext,
+            projectId = project.id,
+            wavPath = wavAsset.filePath,
+            modelId = selectedModel,
+            replaceExisting = replaceExisting
+        )
+        observeTranscriptionWork(project.id)
+    }
+
+    fun cancelTranscription() {
+        val projectId = activeProjectIdFlow.value ?: return
+        TranscriptionWorker.cancel(appContext, projectId)
+        showStatus("Cancelling offline transcription…")
+    }
+
+    // --- Project Management (Phase 1 preserved) ---
 
     fun recordScreenVisit(route: String) {
         val id = activeProjectIdFlow.value ?: return
@@ -163,7 +505,7 @@ class StudioViewModel(
             setLoading(false)
             when (result) {
                 is StudioResult.Success -> {
-                    activeProjectIdFlow.value = result.data.id
+                    selectProject(result.data.id, verifyUri = false)
                     _uiState.update {
                         it.copy(
                             activeProjectId = result.data.id,
@@ -190,8 +532,12 @@ class StudioViewModel(
 
     fun deleteProject(projectId: String) {
         viewModelScope.launch {
+            TranscriptionWorker.cancel(appContext, projectId)
             when (val result = projectRepository.deleteProject(projectId)) {
                 is StudioResult.Success -> {
+                    runCatching {
+                        audioExtractionService.defaultOutputFileForProject(projectId).delete()
+                    }
                     if (activeProjectIdFlow.value == projectId) {
                         playerController.pause()
                     }
@@ -249,7 +595,6 @@ class StudioViewModel(
             val asset = (importResult as StudioResult.Success).data
             val currentId = activeProjectIdFlow.value
             if (currentId == null) {
-                // Automatically create a project named after the imported video file.
                 val inferredTitle = asset.displayName.substringBeforeLast('.').ifBlank { "Untitled Dub Project" }
                 val created = projectRepository.createProject(
                     CreateProjectParams(
@@ -262,7 +607,7 @@ class StudioViewModel(
                 setLoading(false)
                 when (created) {
                     is StudioResult.Success -> {
-                        activeProjectIdFlow.value = created.data.id
+                        selectProject(created.data.id, verifyUri = false)
                         _uiState.update {
                             it.copy(
                                 activeProjectId = created.data.id,
@@ -279,6 +624,9 @@ class StudioViewModel(
                 setLoading(false)
                 when (attachResult) {
                     is StudioResult.Success -> {
+                        // Invalidate stale extracted WAV when source video changes.
+                        runCatching { audioExtractionService.defaultOutputFileForProject(currentId).delete() }
+                        _extractionState.value = AudioExtractionUiState()
                         playerController.loadUri(asset.uriString)
                         showStatus("Linked \"${asset.displayName}\" (source file preserved).")
                         onAttached(attachResult.data)
@@ -332,16 +680,6 @@ class StudioViewModel(
         }
     }
 
-    fun saveProjectProcessingMode(mode: ProcessingMode, cloudConsent: Boolean) {
-        val projectId = activeProjectIdFlow.value ?: return
-        viewModelScope.launch {
-            when (val result = projectRepository.updateProcessingMode(projectId, mode, cloudConsent)) {
-                is StudioResult.Success -> showStatus("Processing mode updated to ${mode.displayName}.")
-                is StudioResult.Error -> showError(result.message)
-            }
-        }
-    }
-
     fun saveExportSettings(exportSettings: ExportSettings) {
         val projectId = activeProjectIdFlow.value ?: run {
             showError("Create or select a project first.")
@@ -371,6 +709,8 @@ class StudioViewModel(
             )
         )
     }
+
+    // --- Transcript CRUD with Delete & Restore + SRT/JSON Export ---
 
     fun addOrUpdateSegment(
         existingId: String?,
@@ -406,18 +746,41 @@ class StudioViewModel(
     }
 
     fun deleteSegment(segmentId: String) {
+        val target = activeTranscript.value.firstOrNull { it.id == segmentId }
         viewModelScope.launch {
             when (val result = projectRepository.deleteTranscriptSegment(segmentId)) {
-                is StudioResult.Success -> showStatus("Segment removed.")
+                is StudioResult.Success -> {
+                    if (target != null) {
+                        _deletedSegments.update { listOf(target) + it.take(19) }
+                    }
+                    showStatus("Segment deleted. Use Restore in Transcript Editor to bring it back.")
+                }
                 is StudioResult.Error -> showError(result.message)
             }
         }
     }
 
+    fun restoreDeletedSegment(segment: TranscriptSegment) {
+        viewModelScope.launch {
+            when (val result = projectRepository.upsertTranscriptSegment(segment)) {
+                is StudioResult.Success -> {
+                    _deletedSegments.update { list -> list.filterNot { it.id == segment.id } }
+                    showStatus("Segment restored.")
+                }
+                is StudioResult.Error -> showError(result.message)
+            }
+        }
+    }
+
+    fun restoreLastDeletedSegment() {
+        val latest = _deletedSegments.value.firstOrNull() ?: return
+        restoreDeletedSegment(latest)
+    }
+
     fun exportSrtToUri(uri: Uri, useTeluguTarget: Boolean) {
         val segments = activeTranscript.value
         if (segments.isEmpty()) {
-            showError("Add at least one transcript segment before exporting SRT.")
+            showError("Add or transcribe at least one segment before exporting SRT.")
             return
         }
         viewModelScope.launch {
@@ -426,9 +789,28 @@ class StudioViewModel(
                 appContext.contentResolver.openOutputStream(uri)?.use { stream ->
                     stream.write(content.toByteArray(Charsets.UTF_8))
                 } ?: throw IllegalStateException("Could not open destination file for writing.")
-                showStatus("Exported ${segments.size} segments to SRT subtitle file.")
+                showStatus("Exported ${segments.size} segment(s) to SRT subtitle file.")
             } catch (ex: Exception) {
                 showError(ex.message ?: "Failed to export SRT file.")
+            }
+        }
+    }
+
+    fun exportJsonToUri(uri: Uri) {
+        val segments = activeTranscript.value
+        if (segments.isEmpty()) {
+            showError("Add or transcribe at least one segment before exporting JSON.")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val content = TranscriptJsonExporter.format(activeProject.value, segments)
+                appContext.contentResolver.openOutputStream(uri)?.use { stream ->
+                    stream.write(content.toByteArray(Charsets.UTF_8))
+                } ?: throw IllegalStateException("Could not open destination file for writing.")
+                showStatus("Exported ${segments.size} segment(s) to JSON transcript file.")
+            } catch (ex: Exception) {
+                showError(ex.message ?: "Failed to export JSON file.")
             }
         }
     }
@@ -486,7 +868,7 @@ class StudioViewModel(
                 true
             }.getOrDefault(false)
             if (deleted) {
-                showStatus("Temporary app cache cleared. Projects and source videos are untouched.")
+                showStatus("Temporary app cache cleared. Projects, models, and source videos are untouched.")
             } else {
                 showError("Unable to clear temporary cache.")
             }
@@ -494,7 +876,7 @@ class StudioViewModel(
     }
 
     fun notifyPlannedFeature(featureName: String, detail: String) {
-        showStatus("$featureName (Planned for Phase 2): $detail")
+        showStatus("$featureName (Planned for Phase 3+): $detail")
     }
 
     fun showError(message: String) {
@@ -518,6 +900,9 @@ class StudioViewModel(
     }
 
     override fun onCleared() {
+        extractionJob?.cancel()
+        modelDownloadJob?.cancel()
+        transcriptionObserverJob?.cancel()
         playerController.pause()
         super.onCleared()
     }
@@ -533,6 +918,8 @@ class StudioViewModel(
                 projectRepository = container.projectRepository,
                 settingsRepository = container.settingsRepository,
                 safVideoImporter = container.safVideoImporter,
+                audioExtractionService = container.audioExtractionService,
+                whisperModelManager = container.whisperModelManager,
                 playerController = container.playerController,
                 pipelineRegistry = container.pipelineRegistry
             ) as T

@@ -28,11 +28,16 @@ abstract class NovaDubDatabase : RoomDatabase() {
     companion object {
         const val DATABASE_NAME = "novadub_studio.db"
 
+        @Volatile
+        private var instance: NovaDubDatabase? = null
+
         fun create(context: Context): NovaDubDatabase =
-            Room.databaseBuilder(
-                context.applicationContext,
-                NovaDubDatabase::class.java,
-                DATABASE_NAME
-            ).build()
+            instance ?: synchronized(this) {
+                instance ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    NovaDubDatabase::class.java,
+                    DATABASE_NAME
+                ).build().also { instance = it }
+            }
     }
 }

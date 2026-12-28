@@ -119,4 +119,19 @@ class AiModulesTest {
         assertTrue(srt.contains("00:00:01,500 --> 00:00:04,250"))
         assertTrue(srt.contains("[Arjun] హలో ప్రపంచం"))
     }
+
+    @Test
+    fun jsonExporter_producesValidEscapedTranscriptJson() {
+        val json = com.novadub.core.model.TranscriptJsonExporter.format(
+            project = null,
+            segments = listOf(
+                TranscriptSegment("s1", "p1", 0, 1_000L, 3_500L, "Speaker 1", "He said \"hello\"", "", "line 1\nnote", 0L)
+            )
+        )
+        assertTrue(json.contains("\"format\": \"novadub-transcript-v1\""))
+        assertTrue(json.contains("\"segmentCount\": 1"))
+        assertTrue(json.contains("He said \\\"hello\\\""))
+        assertTrue(json.contains("line 1\\nnote"))
+        assertTrue(json.contains("\"startTimestamp\": \"00:00:01,000\""))
+    }
 }

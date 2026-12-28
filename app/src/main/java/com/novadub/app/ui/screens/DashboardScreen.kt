@@ -129,8 +129,8 @@ fun DashboardScreen(
         if (showPhase1Banner) {
             item {
                 NoticeBanner(
-                    title = "Phase 1 Foundation Active · AI Models Deferred",
-                    message = "Project management, Storage Access Framework video import, Media3 playback, transcript editing, and timeline preview are live. Whisper.cpp, IndicTrans2, Telugu TTS, and FFmpeg native rendering are prepared as modular adapters for Phase 2.",
+                    title = "Phase 2 Active · Audio Extraction & Offline Whisper.cpp",
+                    message = "Extract 16 kHz mono PCM WAV audio from imported videos, download SHA-256 verified tiny.en / base.en models, and transcribe English dialogue offline. Telugu translation (IndicTrans2) and TTS are reserved for Phase 3+.",
                     actionLabel = "Models",
                     onAction = onOpenModelManager
                 )

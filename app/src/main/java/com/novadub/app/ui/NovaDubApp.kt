@@ -79,6 +79,10 @@ fun NovaDubApp(viewModel: StudioViewModel) {
     val projects by viewModel.projects.collectAsState()
     val activeProject by viewModel.activeProject.collectAsState()
     val transcript by viewModel.activeTranscript.collectAsState()
+    val deletedSegments by viewModel.deletedSegments.collectAsState()
+    val extractionState by viewModel.extractionState.collectAsState()
+    val transcriptionState by viewModel.transcriptionState.collectAsState()
+    val whisperModels by viewModel.whisperModels.collectAsState()
     val voiceAssignments by viewModel.activeVoiceAssignments.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val playbackState by viewModel.playbackState.collectAsState()
@@ -247,18 +251,25 @@ fun NovaDubApp(viewModel: StudioViewModel) {
                                 activeProject = activeProject,
                                 transcript = transcript,
                                 voiceAssignments = voiceAssignments,
+                                extractionState = extractionState,
+                                transcriptionState = transcriptionState,
+                                whisperModels = whisperModels,
                                 pipelineRegistry = viewModel.pipelineRegistry,
                                 playerController = viewModel.playerController,
                                 playbackState = playbackState,
                                 isWideLayout = isExpandedTablet,
+                                onExtractAudio = viewModel::extractAudioForActiveProject,
+                                onCancelExtraction = viewModel::cancelAudioExtraction,
+                                onSelectWhisperModel = viewModel::selectWhisperModel,
+                                onStartTranscription = { viewModel.startTranscriptionForActiveProject(replaceExisting = true) },
+                                onCancelTranscription = viewModel::cancelTranscription,
                                 onOpenDashboard = { navigateTo(StudioDestination.DASHBOARD) },
                                 onOpenImport = { navigateTo(StudioDestination.VIDEO_IMPORT) },
                                 onOpenTranscript = { navigateTo(StudioDestination.TRANSCRIPT_EDITOR) },
                                 onOpenVoiceStudio = { navigateTo(StudioDestination.VOICE_STUDIO) },
                                 onOpenTimeline = { navigateTo(StudioDestination.TIMELINE) },
                                 onOpenExport = { navigateTo(StudioDestination.EXPORT) },
-                                onOpenModelManager = { navigateTo(StudioDestination.MODEL_MANAGER) },
-                                onNotifyPlanned = viewModel::notifyPlannedFeature
+                                onOpenModelManager = { navigateTo(StudioDestination.MODEL_MANAGER) }
                             )
                         }
 
@@ -266,17 +277,29 @@ fun NovaDubApp(viewModel: StudioViewModel) {
                             TranscriptEditorScreen(
                                 activeProject = activeProject,
                                 segments = transcript,
+                                deletedSegments = deletedSegments,
+                                extractionState = extractionState,
+                                transcriptionState = transcriptionState,
+                                whisperModels = whisperModels,
                                 currentPlaybackPositionMs = playbackState.currentPositionMs,
                                 isWideLayout = useSideRail,
+                                onExtractAudio = viewModel::extractAudioForActiveProject,
+                                onCancelExtraction = viewModel::cancelAudioExtraction,
+                                onSelectWhisperModel = viewModel::selectWhisperModel,
+                                onStartTranscription = { viewModel.startTranscriptionForActiveProject(replaceExisting = true) },
+                                onCancelTranscription = viewModel::cancelTranscription,
+                                onOpenModelManager = { navigateTo(StudioDestination.MODEL_MANAGER) },
                                 onAddOrUpdateSegment = viewModel::addOrUpdateSegment,
                                 onDeleteSegment = viewModel::deleteSegment,
+                                onRestoreSegment = viewModel::restoreDeletedSegment,
+                                onRestoreLastDeleted = viewModel::restoreLastDeletedSegment,
                                 onSeekTo = { ms ->
                                     viewModel.playerController.seekTo(ms)
                                     navigateTo(StudioDestination.VIDEO_PREVIEW)
                                 },
                                 onExportSrt = viewModel::exportSrtToUri,
-                                onOpenDashboard = { navigateTo(StudioDestination.DASHBOARD) },
-                                onNotifyPlanned = viewModel::notifyPlannedFeature
+                                onExportJson = viewModel::exportJsonToUri,
+                                onOpenDashboard = { navigateTo(StudioDestination.DASHBOARD) }
                             )
                         }
 
@@ -319,7 +342,13 @@ fun NovaDubApp(viewModel: StudioViewModel) {
 
                         composable(StudioDestination.MODEL_MANAGER.route) {
                             ModelManagerScreen(
+                                whisperModels = whisperModels,
                                 isWideLayout = useSideRail,
+                                onDownloadModel = viewModel::downloadWhisperModel,
+                                onCancelDownload = viewModel::cancelModelDownload,
+                                onSelectModel = viewModel::selectWhisperModel,
+                                onVerifyModel = viewModel::verifyWhisperModel,
+                                onDeleteModel = viewModel::deleteWhisperModel,
                                 onNotifyPlanned = viewModel::notifyPlannedFeature
                             )
                         }
@@ -406,7 +435,7 @@ private fun StudioNavigationRail(
                 Spacer(modifier = Modifier.height(6.dp))
                 Box(modifier = Modifier.padding(horizontal = 8.dp)) {
                     PillBadge(
-                        label = "Phase 1 · Local",
+                        label = "Phase 2 · Local",
                         background = NovaDubTheme.colors.statusGreenDim,
                         foreground = NovaDubTheme.colors.statusGreen
                     )
