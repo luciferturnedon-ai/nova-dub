@@ -337,11 +337,12 @@ class TranslationModuleTest {
                       "eng_Latn": 4, "tel_Telu": 21,
                       "▁": 10, "h": 11, "i": 12, "▁h": 13, "▁hi": 14,
                       "▁!": 15, "▁ok": 16, "o": 17, "k": 18, "▁o": 19,
-                      "overflow": 40000
+                      "!": 20, "overflow": 40000
                     },
                     "merges": [
                       ["▁", "h"],
                       ["▁h", "i"],
+                      ["▁", "!"],
                       ["▁", "o"],
                       ["▁o", "k"]
                     ]
@@ -383,9 +384,9 @@ class TranslationModuleTest {
             assertEquals(listOf(4L, 21L, 14L, 2L, 1L, 1L), padded.inputIds.toList())
             assertEquals(listOf(1L, 1L, 1L, 1L, 0L, 0L), padded.attentionMask.toList())
 
-            // fuse_unk collapses adjacent unknown characters into a single UNK=3
+            // fuse_unk collapses adjacent unknown characters ("xyz") into a single UNK=3 after '▁' (10)
             val unkSeq = tok.encodeWithMask("eng_Latn tel_Telu xyz")
-            assertEquals(listOf(4L, 21L, 3L, 2L), unkSeq.inputIds.toList())
+            assertEquals(listOf(4L, 21L, 10L, 3L, 2L), unkSeq.inputIds.toList())
 
             // Truncation respects max_source_positions=8 with trailing EOS=2
             val longSeq = tok.encodeWithMask("eng_Latn tel_Telu hi ok hi ok hi ok hi ok")
