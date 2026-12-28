@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized studio waveform + play prism -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M34,30 L42,30 L42,78 L34,78 Z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M42,30 L74,54 L42,78 L42,67 L60,54 L42,41 Z" />
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M71,36 L77,36 L77,72 L71,72 Z" />
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M24,44 L29,44 L29,64 L24,64 Z" />
+</vector>
