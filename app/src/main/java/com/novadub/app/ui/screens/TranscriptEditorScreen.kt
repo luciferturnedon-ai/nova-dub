@@ -287,7 +287,7 @@ fun TranscriptEditorScreen(
                         label = when {
                             translationState.isRunning -> "Translating"
                             selectedTransModel?.isDownloading == true -> "Downloading"
-                            transModelDownloaded -> "Model Ready · Tokenizer 3B"
+                            transModelDownloaded -> "Offline Ready"
                             else -> "Model Missing"
                         },
                         background = when {
@@ -306,9 +306,9 @@ fun TranscriptEditorScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = if (transModelDownloaded) {
-                        "ONNX INT8 200M bundle verified in app-private storage. Phase 3A prepares the ONNX Runtime engine; native SentencePiece tokenization lands in Phase 3B. Manual Telugu editing works now."
+                        "ONNX INT8 200M bundle verified in app-private storage. Translates English → Telugu 100% offline via encoder + 18-layer KV-cache decoder and pure-Kotlin BPE tokenizer. Manual edits are preserved."
                     } else {
-                        "Download IndicTrans2 Distilled 200M ONNX INT8 (~310 MB, MIT License) in Model Manager. Original English lines, IDs, and timestamps are never modified."
+                        "Download IndicTrans2 Distilled 200M ONNX INT8 (~317 MB, MIT License) in Model Manager. Original English lines, IDs, and timestamps are never modified."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = NovaDubTheme.colors.textSecondary

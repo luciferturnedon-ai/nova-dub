@@ -129,8 +129,8 @@ fun DashboardScreen(
         if (showPhase1Banner) {
             item {
                 NoticeBanner(
-                    title = "Phase 3A Active · Whisper.cpp + IndicTrans2 Foundation",
-                    message = "Audio extraction, offline English Whisper.cpp transcription, durable delete/restore, and SRT/JSON export are live. IndicTrans2 200M ONNX Runtime foundation (`eng_Latn → tel_Telu`) and Model Manager are ready; native SentencePiece tokenization lands in Phase 3B.",
+                    title = "Phase 3B Active · Offline Whisper.cpp + IndicTrans2 Telugu",
+                    message = "Extract 16 kHz PCM WAV audio, transcribe English offline with whisper.cpp, and translate English → Telugu (eng_Latn → tel_Telu) offline with IndicTrans2 200M INT8 ONNX Runtime + pure-Kotlin BPE tokenizer. Voice synthesis (TTS) and lip-sync remain deferred to Phase 4.",
                     actionLabel = "Models",
                     onAction = onOpenModelManager
                 )

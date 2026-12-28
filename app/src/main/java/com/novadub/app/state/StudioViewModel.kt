@@ -590,7 +590,7 @@ class StudioViewModel(
             return
         }
         if (!translationModelManager.isModelComplete()) {
-            val msg = "IndicTrans2 200M INT8 ONNX model is not downloaded yet. Open Model Manager to review size (~310 MB) and download."
+            val msg = "IndicTrans2 200M INT8 ONNX model is not downloaded yet. Open Model Manager to review size (~317 MB) and download."
             _translationState.update { it.copy(errorMessage = msg) }
             showError(msg)
             return

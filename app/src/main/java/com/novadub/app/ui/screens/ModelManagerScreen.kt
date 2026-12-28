@@ -311,7 +311,7 @@ fun ModelManagerScreen(
                             )
                             if (status.isDownloaded) {
                                 PillBadge(
-                                    label = "Verified · Tokenizer 3B",
+                                    label = "Verified · Ready",
                                     background = NovaDubTheme.colors.statusGreenDim,
                                     foreground = NovaDubTheme.colors.statusGreen,
                                     icon = Icons.Rounded.CheckCircle
@@ -526,7 +526,7 @@ fun ModelManagerScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        "Downloads the quantized INT8 encoder/decoder ONNX bundle (${target.spec.files.size} files) into app-private storage with SHA-256 checks on LFS binaries.",
+                        "Downloads the quantized INT8 encoder/decoder ONNX bundle (${target.spec.files.size} files) into app-private storage. Every file is verified with its pinned SHA-256 checksum.",
                         style = MaterialTheme.typography.bodySmall,
                         color = NovaDubTheme.colors.textSecondary
                     )
@@ -535,9 +535,9 @@ fun ModelManagerScreen(
                     Text("• Free storage now: $freeStorage", style = MaterialTheme.typography.labelSmall)
                     Text("• License: MIT (community ONNX export)", style = MaterialTheme.typography.labelSmall)
                     Text(
-                        "Note: Phase 3A verifies ONNX download & session caching; native SentencePiece tokenization activates in Phase 3B.",
+                        "Runs 100% offline on-device via ONNX Runtime Android + pure-Kotlin BPE tokenizer (no cloud APIs).",
                         style = MaterialTheme.typography.bodySmall,
-                        color = NovaDubTheme.colors.accentAmber
+                        color = NovaDubTheme.colors.statusGreen
                     )
                 }
             },

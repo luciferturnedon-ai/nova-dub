@@ -32,11 +32,16 @@ import java.security.MessageDigest
  * - Verifies SHA-256 digests on every LFS binary that publishes a checksum.
  * - Supports cancellation, partial-file cleanup, and deletion.
  */
-class IndicTrans2ModelManager(context: Context) {
+class IndicTrans2ModelManager(
+    context: Context,
+    private val onBeforeDelete: ((String) -> Unit)? = null
+) {
 
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val modelsRoot = File(appContext.filesDir, "translation_models").apply { mkdirs() }
+    @Volatile
+    private var activeDownloadModelId: String? = null
 
     private val _modelStatuses = MutableStateFlow(buildStatuses())
     val modelStatuses: StateFlow<List<TranslationModelStatus>> = _modelStatuses.asStateFlow()
@@ -128,6 +133,7 @@ class IndicTrans2ModelManager(context: Context) {
         val totalExpectedBytes = spec.files.sumOf { it.sizeBytes }.coerceAtLeast(spec.totalSizeBytes)
         var cumulativeDownloaded = 0L
 
+        activeDownloadModelId = modelId
         updateStatus(modelId) {
             it.copy(isDownloading = true, downloadProgress = 0f, downloadedSizeBytes = 0L, errorMessage = null, currentFileLabel = "Preparing…")
         }
@@ -241,12 +247,20 @@ class IndicTrans2ModelManager(context: Context) {
             val msg = ex.message ?: "IndicTrans2 model download failed."
             updateStatus(modelId) { it.copy(isDownloading = false, errorMessage = msg, currentFileLabel = "") }
             StudioResult.Error(msg, StudioErrorCode.UNKNOWN, ex)
+        } finally {
+            if (activeDownloadModelId == modelId) {
+                activeDownloadModelId = null
+            }
         }
     }
 
     fun deleteModel(modelId: String): StudioResult<Unit> {
         val spec = getSpec(modelId)
             ?: return StudioResult.Error("Unknown translation model: $modelId", StudioErrorCode.NOT_FOUND)
+        if (activeDownloadModelId == modelId) {
+            return StudioResult.Error("Cancel the active download before deleting this bundle.", StudioErrorCode.VALIDATION_ERROR)
+        }
+        onBeforeDelete?.invoke(modelId)
         val dir = modelDirectory(spec)
         if (dir.exists() && !dir.deleteRecursively()) {
             return StudioResult.Error("Could not delete translation model directory.", StudioErrorCode.FILE_UNAVAILABLE)
@@ -319,15 +333,15 @@ class IndicTrans2ModelManager(context: Context) {
          * (MIT License, public un-gated, derived from official ai4bharat/indictrans2-en-indic-dist-200M).
          */
         val ONNX_INT8_FILES: List<ModelArtifactFile> = listOf(
-            ModelArtifactFile("config.json", "$ONNX_BASE_URL/config.json", 1_371L),
-            ModelArtifactFile("generation_config.json", "$ONNX_BASE_URL/generation_config.json", 163L),
-            ModelArtifactFile("tokenizer_meta.json", "$ONNX_BASE_URL/tokenizer_meta.json", 70L),
-            ModelArtifactFile("special_tokens_map.json", "$ONNX_BASE_URL/special_tokens_map.json", 96L),
-            ModelArtifactFile("dict.SRC.json", "$ONNX_BASE_URL/dict.SRC.json", 645_314L),
-            ModelArtifactFile("dict.TGT.json", "$ONNX_BASE_URL/dict.TGT.json", 3_390_440L),
+            ModelArtifactFile("config.json", "$ONNX_BASE_URL/config.json", 1_371L, "1429519f3b36f8bab631ed632b328a3422c19c4225c825dcde27c545746f475e"),
+            ModelArtifactFile("generation_config.json", "$ONNX_BASE_URL/generation_config.json", 163L, "6c8b29ae72e680d5a2d9e849567f6f556d3f4e9bbd42434964a646f49b556972"),
+            ModelArtifactFile("tokenizer_meta.json", "$ONNX_BASE_URL/tokenizer_meta.json", 70L, "9f18574a040d815695f98ac53e7d8ca18ae38b90a339eb59301690fccfc62437"),
+            ModelArtifactFile("special_tokens_map.json", "$ONNX_BASE_URL/special_tokens_map.json", 96L, "9046da57c270c8e74d0f38832b4adce269c9d914ef21d2a0925e7772152dd793"),
+            ModelArtifactFile("dict.SRC.json", "$ONNX_BASE_URL/dict.SRC.json", 645_314L, "c6f65113581422c8777991d3770123c63447fe63dc5f3e8f4187eeff7553a689"),
+            ModelArtifactFile("dict.TGT.json", "$ONNX_BASE_URL/dict.TGT.json", 3_390_440L, "f7817850c9e4b99c59fad57d0611c7720f1921f215e6f247cf25d52eff7f1146"),
             ModelArtifactFile("model.SRC", "$ONNX_BASE_URL/model.SRC", 759_425L, "3cedc5cbcc740369b76201942a0f096fec7287fee039b55bdb956f301235b914"),
             ModelArtifactFile("model.TGT", "$ONNX_BASE_URL/model.TGT", 3_256_903L, "ac9257c8e76b8b607705b959cc3d075656ea33032f7a974e467b8941df6e98d4"),
-            ModelArtifactFile("tokenizer_src.json", "$ONNX_BASE_URL/tokenizer_src.json", 3_906_621L),
+            ModelArtifactFile("tokenizer_src.json", "$ONNX_BASE_URL/tokenizer_src.json", 3_906_621L, "ac1930c411028ba3a7929f35bc7f62d2e5e837ca24150b661de4f4606469eeca"),
             ModelArtifactFile("tokenizer_tgt.json", "$ONNX_BASE_URL/tokenizer_tgt.json", 23_869_629L, "51b05cd37636765e158146534d54452be558df32c6ab06ba4caeecdd0266a580"),
             ModelArtifactFile("encoder_model.onnx", "$ONNX_BASE_URL/encoder_model.onnx", 831_399L, "87c3d6c6fbc48d9d7081927f3bd59915d5443a06cb63460e0d3705bae74de5a9"),
             ModelArtifactFile("encoder_model.onnx.data", "$ONNX_BASE_URL/encoder_model.onnx.data", 73_791_488L, "71a4d119514411a3cb3f9d76d2d88d5c4eac7c8e907397d62d5b29e2468a0c16"),
@@ -351,7 +365,7 @@ class IndicTrans2ModelManager(context: Context) {
                 isGated = false,
                 isAndroidOnnxReady = true,
                 files = ONNX_INT8_FILES,
-                notes = "18-layer encoder + 18-layer decoder KV-cache ONNX graphs. Phase 3A ships model download, SHA-256 verification, and ONNX Runtime session caching; native SentencePiece tokenization (model.SRC/model.TGT) lands in Phase 3B."
+                notes = "18-layer encoder + 18-layer decoder KV-cache ONNX graphs with pure-Kotlin BPE tokenization (tokenizer_src.json + dict.TGT.json). Runs 100% offline on Android; all 15 files are SHA-256 verified."
             ),
             TranslationModelSpec(
                 id = "indictrans2-en-indic-dist-200M-pytorch",

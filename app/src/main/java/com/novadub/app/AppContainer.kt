@@ -16,8 +16,9 @@ import com.novadub.core.whisper.WhisperTranscriptionService
 
 /**
  * Lightweight, explicit dependency container.
- * Phase 3A adds AI4Bharat IndicTrans2 200M ONNX Runtime Android foundation alongside
- * Phase 2 MediaExtractor/MediaCodec audio extraction and offline whisper.cpp inference.
+ * Phase 3B wires real offline AI4Bharat IndicTrans2 200M INT8 ONNX Runtime Android
+ * translation (pure-Kotlin BPE tokenizer + 18-layer KV-cache) alongside Phase 2
+ * MediaExtractor/MediaCodec audio extraction and offline whisper.cpp inference.
  */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -36,10 +37,19 @@ class AppContainer(context: Context) {
     val whisperTranscriptionService: WhisperTranscriptionService = WhisperTranscriptionService(
         modelManager = whisperModelManager
     )
-    val translationModelManager: IndicTrans2ModelManager = IndicTrans2ModelManager(appContext)
-    val indicTrans2Engine: OnnxIndicTrans2Engine = OnnxIndicTrans2Engine(
-        modelManager = translationModelManager
+    lateinit var indicTrans2Engine: OnnxIndicTrans2Engine
+        private set
+    val translationModelManager: IndicTrans2ModelManager = IndicTrans2ModelManager(
+        context = appContext,
+        onBeforeDelete = {
+            if (::indicTrans2Engine.isInitialized) indicTrans2Engine.release()
+        }
     )
+
+    init {
+        indicTrans2Engine = OnnxIndicTrans2Engine(modelManager = translationModelManager)
+    }
+
     val pipelineRegistry: PipelineRegistry = PipelineRegistry(
         audioExtractor = audioExtractionService,
         speechRecognizer = whisperTranscriptionService,

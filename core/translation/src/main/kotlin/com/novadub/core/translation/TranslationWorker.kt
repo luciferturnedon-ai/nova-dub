@@ -59,7 +59,7 @@ class TranslationWorker(
             if (!engine.isModelAvailable()) {
                 return Result.failure(
                     workDataOf(
-                        KEY_ERROR to "IndicTrans2 200M INT8 ONNX model is not downloaded yet. Open Model Manager to download (~310 MB)."
+                        KEY_ERROR to "IndicTrans2 200M INT8 ONNX model is not downloaded yet. Open Model Manager to download (~317 MB)."
                     )
                 )
             }
@@ -67,11 +67,12 @@ class TranslationWorker(
             if (!engine.isTokenizerReady) {
                 return Result.failure(
                     workDataOf(
-                        KEY_ERROR to "IndicTrans2 ONNX Runtime foundation is installed (model verified on disk), but native SentencePiece tokenization arrives in Phase 3B. Existing English transcripts were left untouched."
+                        KEY_ERROR to "IndicTrans2 tokenizer files (tokenizer_src.json / dict.TGT.json) are missing or incomplete. Re-verify the bundle in Model Manager."
                     )
                 )
             }
 
+            val batchStart = System.currentTimeMillis()
             val summary = TranslationBatchMapper.translateBatch(
                 allSegments = activeSegments,
                 engine = engine,
@@ -96,13 +97,20 @@ class TranslationWorker(
                     )
                 }
             )
+            val elapsedMs = (System.currentTimeMillis() - batchStart).coerceAtLeast(0L)
+            val avgMs = if (summary.translatedCount > 0) elapsedMs / summary.translatedCount else 0L
+            val summaryMsg = if (summary.translatedCount > 0) {
+                "Translated ${summary.translatedCount}, skipped ${summary.skippedCount}, failed ${summary.failedCount} (${avgMs} ms/seg avg)."
+            } else {
+                "Translated ${summary.translatedCount}, skipped ${summary.skippedCount}, failed ${summary.failedCount}."
+            }
 
             Result.success(
                 workDataOf(
                     KEY_TRANSLATED_COUNT to summary.translatedCount,
                     KEY_FAILED_COUNT to summary.failedCount,
                     KEY_SKIPPED_COUNT to summary.skippedCount,
-                    KEY_MESSAGE to "Translated ${summary.translatedCount}, skipped ${summary.skippedCount}, failed ${summary.failedCount}."
+                    KEY_MESSAGE to summaryMsg
                 )
             )
         } catch (_: CancellationException) {

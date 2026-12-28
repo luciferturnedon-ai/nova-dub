@@ -445,7 +445,7 @@ private fun StudioNavigationRail(
                 Spacer(modifier = Modifier.height(6.dp))
                 Box(modifier = Modifier.padding(horizontal = 8.dp)) {
                     PillBadge(
-                        label = "Phase 3A · Local",
+                        label = "Phase 3B · Local",
                         background = NovaDubTheme.colors.statusGreenDim,
                         foreground = NovaDubTheme.colors.statusGreen
                     )
