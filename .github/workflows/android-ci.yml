@@ -7,6 +7,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
@@ -32,9 +35,26 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 
+      - name: Prepare versioned APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk nova-dub-v0.1.0-phase1-debug.apk
+
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: nova-dub-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: nova-dub-v0.1.0-phase1-debug.apk
           retention-days: 30
+
+      - name: Publish direct-download GitHub Release APK
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view v0.1.0-phase1 >/dev/null 2>&1; then
+            gh release upload v0.1.0-phase1 nova-dub-v0.1.0-phase1-debug.apk --clobber
+          else
+            gh release create v0.1.0-phase1 nova-dub-v0.1.0-phase1-debug.apk \
+              --title "NOVA DUB v0.1.0-phase1 (Debug APK)" \
+              --notes "Phase 1 foundation Android tablet build (English → Telugu AI video dubbing studio). Direct installable debug APK for Android 8.0+ (API 26+). Zero runtime permissions; no AI models bundled yet." \
+              --prerelease
+          fi
