@@ -196,36 +196,81 @@ class RoomProjectRepositoryTest {
     }
 
     @Test
-    fun transcriptDeleteRestoreAndRetryReplace_keepsExactCountWithoutDuplicates() = runTest {
-        val created = (repository.createProject(CreateProjectParams(title = "Audit Test")) as StudioResult.Success).data
-        val s1 = TranscriptSegment("s1", created.id, 0, 0L, 2_000L, "Speaker 1", "One", "", "", fakeClock)
-        val s2 = TranscriptSegment("s2", created.id, 1, 2_100L, 4_000L, "Speaker 1", "Two", "", "", fakeClock)
-        val s3 = TranscriptSegment("s3", created.id, 2, 4_100L, 6_000L, "Speaker 1", "Three", "", "", fakeClock)
+    fun deleteRestoreMusicSegment_persistsAcrossRestartAndMatchesSrtAndJsonExports() = runTest {
+        val created = (repository.createProject(CreateProjectParams(title = "Music Repro")) as StudioResult.Success).data
+        val s1 = TranscriptSegment("seg-1", created.id, 0, 0L, 11_000L, "Speaker 1", "English dialogue one.", "", "", fakeClock)
+        val s2 = TranscriptSegment("seg-2", created.id, 1, 11_000L, 25_000L, "Speaker 1", "English dialogue two.", "", "", fakeClock)
+        val s3 = TranscriptSegment("seg-3", created.id, 2, 30_000L, 33_000L, "Speaker 1", "[MUSIC]", "సంగీతం", "bg cue", fakeClock)
 
         repository.upsertTranscriptSegment(s1)
         repository.upsertTranscriptSegment(s2)
         repository.upsertTranscriptSegment(s3)
         assertEquals(3, repository.getTranscriptSegments(created.id).size)
 
-        // Delete middle segment -> authoritative DB read returns 2.
-        repository.deleteTranscriptSegment("s2")
-        assertEquals(2, repository.getTranscriptSegments(created.id).size)
+        // Step 1: Delete segment 3 ([MUSIC]) — soft-deleted in Room, NOT wiped.
+        assertTrue(repository.deleteTranscriptSegment("seg-3") is StudioResult.Success)
+        val activeAfterDelete = repository.getTranscriptSegments(created.id)
+        val deletedAfterDelete = repository.getDeletedTranscriptSegments(created.id)
+        assertEquals(2, activeAfterDelete.size)
+        assertEquals(1, deletedAfterDelete.size)
+        assertEquals("seg-3", deletedAfterDelete.first().id)
+        assertEquals("[MUSIC]", deletedAfterDelete.first().sourceText)
 
-        // Restore middle segment -> authoritative DB read returns 3 in chronological order.
-        repository.upsertTranscriptSegment(s2)
-        val restored = repository.getTranscriptSegments(created.id)
-        assertEquals(3, restored.size)
-        assertEquals(listOf("s1", "s2", "s3"), restored.map { it.id })
+        // Step 2: Export WITHOUT restoring -> both SRT and JSON must have exactly 2 segments.
+        val srtDeleted = com.novadub.core.model.SrtFormatter.format(activeAfterDelete, useTeluguTarget = false)
+        val jsonDeleted = com.novadub.core.model.TranscriptJsonExporter.format(created, activeAfterDelete)
+        assertEquals(2, srtDeleted.trim().split(Regex("\\r?\\n\\r?\\n")).count { it.isNotBlank() })
+        assertTrue(jsonDeleted.contains("\"segmentCount\": 2"))
+        assertFalse(srtDeleted.contains("[MUSIC]"))
+        assertFalse(jsonDeleted.contains("[MUSIC]"))
 
-        // Atomic retry replace -> replaces previous rows with zero duplicates.
+        // Step 3: Simulate force-stop and reopen with a brand-new repository over the same DB store.
+        val reopenedAfterDelete = RoomProjectRepository(projectDao, transcriptDao, voiceDao) { fakeClock++ }
+        assertEquals(2, reopenedAfterDelete.getTranscriptSegments(created.id).size)
+        assertEquals(1, reopenedAfterDelete.getDeletedTranscriptSegments(created.id).size)
+
+        // Step 4: Restore segment 3 -> must retain ALL original fields with zero duplicates.
+        val restoreResult = reopenedAfterDelete.restoreTranscriptSegment("seg-3")
+        assertTrue(restoreResult is StudioResult.Success)
+        val restoredSeg = (restoreResult as StudioResult.Success).data
+        assertEquals("seg-3", restoredSeg.id)
+        assertEquals(30_000L, restoredSeg.startMs)
+        assertEquals(33_000L, restoredSeg.endMs)
+        assertEquals("Speaker 1", restoredSeg.speakerLabel)
+        assertEquals("[MUSIC]", restoredSeg.sourceText)
+        assertEquals("సంగీతం", restoredSeg.targetText)
+        assertEquals(2, restoredSeg.orderIndex)
+
+        // Restoring again must be idempotent (no duplicate IDs or duplicate rows).
+        assertTrue(reopenedAfterDelete.restoreTranscriptSegment("seg-3") is StudioResult.Success)
+        assertEquals(3, reopenedAfterDelete.getTranscriptSegments(created.id).size)
+        assertEquals(0, reopenedAfterDelete.getDeletedTranscriptSegments(created.id).size)
+
+        // Step 5: Simulate force-stop and reopen after restore -> all 3 segments persist.
+        val reopenedAfterRestore = RoomProjectRepository(projectDao, transcriptDao, voiceDao) { fakeClock++ }
+        val finalActive = reopenedAfterRestore.getTranscriptSegments(created.id)
+        assertEquals(3, finalActive.size)
+        assertEquals(listOf("seg-1", "seg-2", "seg-3"), finalActive.map { it.id })
+        assertEquals(3, finalActive.map { it.id }.toSet().size)
+
+        // Step 6: Export SRT and JSON after restore -> BOTH contain 3 segments with [MUSIC].
+        val srtRestored = com.novadub.core.model.SrtFormatter.format(finalActive, useTeluguTarget = false)
+        val jsonRestored = com.novadub.core.model.TranscriptJsonExporter.format(created, finalActive)
+        assertEquals(3, srtRestored.trim().split(Regex("\\r?\\n\\r?\\n")).count { it.isNotBlank() })
+        assertTrue(srtRestored.contains("00:00:30,000 --> 00:00:33,000"))
+        assertTrue(srtRestored.contains("[MUSIC]"))
+        assertTrue(jsonRestored.contains("\"segmentCount\": 3"))
+        assertEquals(3, Regex("\"id\":").findAll(jsonRestored).count())
+        assertTrue(jsonRestored.contains("[MUSIC]"))
+
+        // Step 7: Atomic retry replace clears both active and deleted rows without duplicates.
         val retryEntities = listOf(
             TranscriptSegmentEntity("r1", created.id, 0, 0L, 2_500L, "Speaker 1", "Retry one", "", "", fakeClock),
             TranscriptSegmentEntity("r2", created.id, 1, 2_600L, 5_000L, "Speaker 1", "Retry two", "", "", fakeClock)
         )
         transcriptDao.replaceSegmentsForProject(created.id, retryEntities)
-        val afterRetry = repository.getTranscriptSegments(created.id)
-        assertEquals(2, afterRetry.size)
-        assertEquals(listOf("r1", "r2"), afterRetry.map { it.id })
+        assertEquals(2, reopenedAfterRestore.getTranscriptSegments(created.id).size)
+        assertEquals(0, reopenedAfterRestore.getDeletedTranscriptSegments(created.id).size)
     }
 
     // Minimal in-memory Room DAO fakes for fast deterministic JVM tests.
@@ -279,14 +324,38 @@ class RoomProjectRepositoryTest {
     private class FakeTranscriptDao : TranscriptDao {
         private val store = MutableStateFlow<Map<String, TranscriptSegmentEntity>>(emptyMap())
         override fun observeSegments(projectId: String): Flow<List<TranscriptSegmentEntity>> =
-            store.map { m -> m.values.filter { it.projectId == projectId }.sortedBy { it.startMs } }
+            store.map { m ->
+                m.values.filter { it.projectId == projectId && !it.isDeleted }
+                    .sortedWith(compareBy({ it.startMs }, { it.orderIndex }))
+            }
+        override fun observeDeletedSegments(projectId: String): Flow<List<TranscriptSegmentEntity>> =
+            store.map { m ->
+                m.values.filter { it.projectId == projectId && it.isDeleted }
+                    .sortedWith(compareByDescending<TranscriptSegmentEntity> { it.deletedAtEpochMs ?: 0L }.thenBy { it.startMs })
+            }
         override suspend fun getSegments(projectId: String): List<TranscriptSegmentEntity> =
-            store.value.values.filter { it.projectId == projectId }.sortedBy { it.startMs }
+            store.value.values.filter { it.projectId == projectId && !it.isDeleted }
+                .sortedWith(compareBy({ it.startMs }, { it.orderIndex }))
+        override suspend fun getDeletedSegments(projectId: String): List<TranscriptSegmentEntity> =
+            store.value.values.filter { it.projectId == projectId && it.isDeleted }
+                .sortedWith(compareByDescending<TranscriptSegmentEntity> { it.deletedAtEpochMs ?: 0L }.thenBy { it.startMs })
+        override suspend fun getSegmentById(segmentId: String): TranscriptSegmentEntity? = store.value[segmentId]
         override suspend fun upsertSegment(entity: TranscriptSegmentEntity) { store.value = store.value + (entity.id to entity) }
         override suspend fun upsertSegments(entities: List<TranscriptSegmentEntity>) {
             val next = store.value.toMutableMap()
             entities.forEach { next[it.id] = it }
             store.value = next
+        }
+        override suspend fun softDeleteSegment(segmentId: String, deletedAtEpochMs: Long): Int {
+            val current = store.value[segmentId] ?: return 0
+            if (current.isDeleted) return 0
+            store.value = store.value + (segmentId to current.copy(isDeleted = true, deletedAtEpochMs = deletedAtEpochMs, updatedAtEpochMs = deletedAtEpochMs))
+            return 1
+        }
+        override suspend fun restoreSegment(segmentId: String, updatedAtEpochMs: Long): Int {
+            val current = store.value[segmentId] ?: return 0
+            store.value = store.value + (segmentId to current.copy(isDeleted = false, deletedAtEpochMs = null, updatedAtEpochMs = updatedAtEpochMs))
+            return 1
         }
         override suspend fun deleteSegmentById(segmentId: String) { store.value = store.value - segmentId }
         override suspend fun deleteSegmentsForProject(projectId: String) {

@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.novadub.core.database.dao.ProjectDao
 import com.novadub.core.database.dao.TranscriptDao
 import com.novadub.core.database.dao.VoiceAssignmentDao
@@ -17,7 +19,7 @@ import com.novadub.core.database.entity.VoiceAssignmentEntity
         TranscriptSegmentEntity::class,
         VoiceAssignmentEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class NovaDubDatabase : RoomDatabase() {
@@ -28,6 +30,21 @@ abstract class NovaDubDatabase : RoomDatabase() {
     companion object {
         const val DATABASE_NAME = "novadub_studio.db"
 
+        /**
+         * Lossless migration preserving all existing projects, transcripts, and voice assignments
+         * while enabling Room-persisted soft-delete & restore for transcript segments.
+         */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE transcript_segments ADD COLUMN isDeleted INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE transcript_segments ADD COLUMN deletedAtEpochMs INTEGER"
+                )
+            }
+        }
+
         @Volatile
         private var instance: NovaDubDatabase? = null
 
@@ -37,7 +54,10 @@ abstract class NovaDubDatabase : RoomDatabase() {
                     context.applicationContext,
                     NovaDubDatabase::class.java,
                     DATABASE_NAME
-                ).build().also { instance = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { instance = it }
             }
     }
 }

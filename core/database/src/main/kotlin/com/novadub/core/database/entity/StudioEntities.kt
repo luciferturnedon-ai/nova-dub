@@ -1,5 +1,6 @@
 package com.novadub.core.database.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -27,7 +28,9 @@ data class TranscriptSegmentEntity(
     val sourceText: String,
     val targetText: String,
     val notes: String,
-    val updatedAtEpochMs: Long
+    val updatedAtEpochMs: Long,
+    @ColumnInfo(defaultValue = "0") val isDeleted: Boolean = false,
+    val deletedAtEpochMs: Long? = null
 )
 
 @Entity(

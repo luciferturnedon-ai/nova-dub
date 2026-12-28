@@ -134,7 +134,7 @@ fun TranscriptEditorScreen(
         item {
             StudioScreenHeader(
                 title = "Transcript Editor",
-                subtitle = "Offline Whisper.cpp English recognition, editing, timestamp playback, delete/restore, and SRT/JSON export.",
+                subtitle = "${segments.size} active segment(s) · Offline Whisper.cpp English recognition, delete/restore, and SRT/JSON export.",
                 trailing = {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         StudioSecondaryButton(

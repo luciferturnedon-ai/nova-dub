@@ -36,6 +36,9 @@ class RoomProjectRepository(
     override fun observeTranscriptSegments(projectId: String): Flow<List<TranscriptSegment>> =
         transcriptDao.observeSegments(projectId).map { list -> list.map { it.toDomain() } }
 
+    override fun observeDeletedTranscriptSegments(projectId: String): Flow<List<TranscriptSegment>> =
+        transcriptDao.observeDeletedSegments(projectId).map { list -> list.map { it.toDomain() } }
+
     override fun observeVoiceAssignments(projectId: String): Flow<List<VoiceAssignment>> =
         voiceAssignmentDao.observeAssignments(projectId).map { list -> list.map { it.toDomain() } }
 
@@ -297,6 +300,9 @@ class RoomProjectRepository(
     override suspend fun getTranscriptSegments(projectId: String): List<TranscriptSegment> =
         transcriptDao.getSegments(projectId).map { it.toDomain() }
 
+    override suspend fun getDeletedTranscriptSegments(projectId: String): List<TranscriptSegment> =
+        transcriptDao.getDeletedSegments(projectId).map { it.toDomain() }
+
     override suspend fun upsertTranscriptSegment(segment: TranscriptSegment): StudioResult<Unit> {
         if (segment.startMs < 0L || segment.endMs <= segment.startMs) {
             return StudioResult.Error(
@@ -311,7 +317,7 @@ class RoomProjectRepository(
             )
         }
         return try {
-            transcriptDao.upsertSegment(segment.copy(updatedAtEpochMs = clock()).toEntity())
+            transcriptDao.upsertSegment(segment.copy(updatedAtEpochMs = clock()).toEntity().copy(isDeleted = false, deletedAtEpochMs = null))
             StudioResult.Success(Unit)
         } catch (ex: Exception) {
             StudioResult.Error(ex.message ?: "Failed to save transcript segment.", StudioErrorCode.DATABASE_ERROR, ex)
@@ -319,10 +325,35 @@ class RoomProjectRepository(
     }
 
     override suspend fun deleteTranscriptSegment(segmentId: String): StudioResult<Unit> = try {
-        transcriptDao.deleteSegmentById(segmentId)
-        StudioResult.Success(Unit)
+        val affected = transcriptDao.softDeleteSegment(segmentId, clock())
+        if (affected > 0) {
+            StudioResult.Success(Unit)
+        } else {
+            val existing = transcriptDao.getSegmentById(segmentId)
+            if (existing != null && existing.isDeleted) {
+                StudioResult.Success(Unit) // Already soft-deleted; idempotent.
+            } else {
+                StudioResult.Error("Transcript segment not found.", StudioErrorCode.NOT_FOUND)
+            }
+        }
     } catch (ex: Exception) {
         StudioResult.Error(ex.message ?: "Failed to delete transcript segment.", StudioErrorCode.DATABASE_ERROR, ex)
+    }
+
+    override suspend fun restoreTranscriptSegment(segmentId: String): StudioResult<TranscriptSegment> = try {
+        val existing = transcriptDao.getSegmentById(segmentId)
+            ?: return StudioResult.Error("Deleted transcript segment could not be found in database.", StudioErrorCode.NOT_FOUND)
+
+        val now = clock()
+        transcriptDao.restoreSegment(segmentId, now)
+        val restored = transcriptDao.getSegmentById(segmentId)
+        if (restored == null || restored.isDeleted) {
+            StudioResult.Error("Failed to restore segment in local database.", StudioErrorCode.DATABASE_ERROR)
+        } else {
+            StudioResult.Success(restored.toDomain())
+        }
+    } catch (ex: Exception) {
+        StudioResult.Error(ex.message ?: "Failed to restore transcript segment.", StudioErrorCode.DATABASE_ERROR, ex)
     }
 
     override suspend fun upsertVoiceAssignment(assignment: VoiceAssignment): StudioResult<Unit> {

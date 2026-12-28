@@ -100,9 +100,6 @@ class StudioViewModel(
     private val _transcriptionState = MutableStateFlow(TranscriptionUiState())
     val transcriptionState: StateFlow<TranscriptionUiState> = _transcriptionState.asStateFlow()
 
-    private val _deletedSegments = MutableStateFlow<List<TranscriptSegment>>(emptyList())
-    val deletedSegments: StateFlow<List<TranscriptSegment>> = _deletedSegments.asStateFlow()
-
     val whisperModels: StateFlow<List<WhisperModelStatus>> = whisperModelManager.modelStatuses
 
     val projects: StateFlow<List<DubProject>> = projectRepository.observeProjects()
@@ -130,6 +127,12 @@ class StudioViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val deletedSegments: StateFlow<List<TranscriptSegment>> = activeProjectIdFlow
+        .flatMapLatest { id ->
+            if (id == null) flowOf(emptyList()) else projectRepository.observeDeletedTranscriptSegments(id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val activeVoiceAssignments: StateFlow<List<VoiceAssignment>> = activeProjectIdFlow
         .flatMapLatest { id ->
             if (id == null) flowOf(emptyList()) else projectRepository.observeVoiceAssignments(id)
@@ -154,7 +157,6 @@ class StudioViewModel(
     fun selectProject(projectId: String, verifyUri: Boolean = true) {
         activeProjectIdFlow.value = projectId
         _uiState.update { it.copy(activeProjectId = projectId, errorMessage = null) }
-        _deletedSegments.value = emptyList()
         refreshExtractedAudioForProject(projectId)
         observeTranscriptionWork(projectId)
 
@@ -250,9 +252,6 @@ class StudioViewModel(
                             val count = info.outputData.getInt(TranscriptionWorker.KEY_SEGMENT_COUNT, 0)
                             val msg = info.outputData.getString(TranscriptionWorker.KEY_MESSAGE)
                                 ?: "Transcribed $count English segment(s)."
-                            if (_transcriptionState.value.isRunning) {
-                                _deletedSegments.value = emptyList()
-                            }
                             _transcriptionState.update {
                                 it.copy(
                                     isRunning = false,
@@ -749,14 +748,10 @@ class StudioViewModel(
     }
 
     fun deleteSegment(segmentId: String) {
-        val target = activeTranscript.value.firstOrNull { it.id == segmentId }
         viewModelScope.launch {
-            when (val result = projectRepository.deleteTranscriptSegment(segmentId)) {
+            when (val result = withContext(Dispatchers.IO) { projectRepository.deleteTranscriptSegment(segmentId) }) {
                 is StudioResult.Success -> {
-                    if (target != null) {
-                        _deletedSegments.update { listOf(target) + it.take(19) }
-                    }
-                    showStatus("Segment deleted. Use Restore in Transcript Editor to bring it back.")
+                    showStatus("Segment moved to Recently Deleted. Use Restore in Transcript Editor to bring it back.")
                 }
                 is StudioResult.Error -> showError(result.message)
             }
@@ -765,10 +760,12 @@ class StudioViewModel(
 
     fun restoreDeletedSegment(segment: TranscriptSegment) {
         viewModelScope.launch {
-            when (val result = projectRepository.upsertTranscriptSegment(segment)) {
+            when (val result = withContext(Dispatchers.IO) { projectRepository.restoreTranscriptSegment(segment.id) }) {
                 is StudioResult.Success -> {
-                    _deletedSegments.update { list -> list.filterNot { it.id == segment.id } }
-                    showStatus("Segment restored.")
+                    val activeCount = withContext(Dispatchers.IO) {
+                        projectRepository.getTranscriptSegments(result.data.projectId).size
+                    }
+                    showStatus("Segment restored ($activeCount active segment(s) saved).")
                 }
                 is StudioResult.Error -> showError(result.message)
             }
@@ -776,8 +773,13 @@ class StudioViewModel(
     }
 
     fun restoreLastDeletedSegment() {
-        val latest = _deletedSegments.value.firstOrNull() ?: return
-        restoreDeletedSegment(latest)
+        val projectId = activeProjectIdFlow.value ?: return
+        viewModelScope.launch {
+            val latest = withContext(Dispatchers.IO) {
+                projectRepository.getDeletedTranscriptSegments(projectId).firstOrNull()
+            } ?: return@launch
+            restoreDeletedSegment(latest)
+        }
     }
 
     fun exportSrtToUri(uri: Uri, useTeluguTarget: Boolean) {

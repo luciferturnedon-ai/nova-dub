@@ -14,8 +14,8 @@ env:
   WHISPER_TAG: v1.9.6
   NDK_VERSION: 27.2.12479018
   CMAKE_VERSION: 3.22.1
-  APK_NAME: nova-dub-v0.2.0-phase2-debug.apk
-  RELEASE_TAG: v0.2.0-phase2
+  APK_NAME: nova-dub-v0.2.1-phase2-debug.apk
+  RELEASE_TAG: v0.2.1-phase2
 
 jobs:
   build-and-test:

@@ -11,17 +11,39 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface TranscriptDao {
-    @Query("SELECT * FROM transcript_segments WHERE projectId = :projectId ORDER BY startMs ASC, orderIndex ASC")
+    @Query("SELECT * FROM transcript_segments WHERE projectId = :projectId AND isDeleted = 0 ORDER BY startMs ASC, orderIndex ASC")
     fun observeSegments(projectId: String): Flow<List<TranscriptSegmentEntity>>
 
-    @Query("SELECT * FROM transcript_segments WHERE projectId = :projectId ORDER BY startMs ASC, orderIndex ASC")
+    @Query("SELECT * FROM transcript_segments WHERE projectId = :projectId AND isDeleted = 1 ORDER BY deletedAtEpochMs DESC, startMs ASC, orderIndex ASC")
+    fun observeDeletedSegments(projectId: String): Flow<List<TranscriptSegmentEntity>>
+
+    @Query("SELECT * FROM transcript_segments WHERE projectId = :projectId AND isDeleted = 0 ORDER BY startMs ASC, orderIndex ASC")
     suspend fun getSegments(projectId: String): List<TranscriptSegmentEntity>
+
+    @Query("SELECT * FROM transcript_segments WHERE projectId = :projectId AND isDeleted = 1 ORDER BY deletedAtEpochMs DESC, startMs ASC, orderIndex ASC")
+    suspend fun getDeletedSegments(projectId: String): List<TranscriptSegmentEntity>
+
+    @Query("SELECT * FROM transcript_segments WHERE id = :segmentId LIMIT 1")
+    suspend fun getSegmentById(segmentId: String): TranscriptSegmentEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSegment(entity: TranscriptSegmentEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSegments(entities: List<TranscriptSegmentEntity>)
+
+    /**
+     * Soft-deletes a segment in place so all original metadata (ID, timestamps, speaker, text, orderIndex)
+     * survives app restarts and can be restored without risking duplicate IDs.
+     */
+    @Query("UPDATE transcript_segments SET isDeleted = 1, deletedAtEpochMs = :deletedAtEpochMs, updatedAtEpochMs = :deletedAtEpochMs WHERE id = :segmentId AND isDeleted = 0")
+    suspend fun softDeleteSegment(segmentId: String, deletedAtEpochMs: Long): Int
+
+    /**
+     * Restores a soft-deleted segment in place, preserving its original ID, timestamps, text, and orderIndex.
+     */
+    @Query("UPDATE transcript_segments SET isDeleted = 0, deletedAtEpochMs = NULL, updatedAtEpochMs = :updatedAtEpochMs WHERE id = :segmentId")
+    suspend fun restoreSegment(segmentId: String, updatedAtEpochMs: Long): Int
 
     @Query("DELETE FROM transcript_segments WHERE id = :segmentId")
     suspend fun deleteSegmentById(segmentId: String)
