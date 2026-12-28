@@ -17,6 +17,7 @@ import com.novadub.core.model.SourceLanguage
 import com.novadub.core.model.StudioErrorCode
 import com.novadub.core.model.StudioResult
 import com.novadub.core.model.TranscriptSegment
+import com.novadub.core.model.TranslationStatus
 import com.novadub.core.model.VideoAsset
 import com.novadub.core.model.VoiceAssignment
 import kotlinx.coroutines.flow.Flow
@@ -339,12 +340,31 @@ class RoomProjectRepositoryTest {
         override suspend fun getDeletedSegments(projectId: String): List<TranscriptSegmentEntity> =
             store.value.values.filter { it.projectId == projectId && it.isDeleted }
                 .sortedWith(compareByDescending<TranscriptSegmentEntity> { it.deletedAtEpochMs ?: 0L }.thenBy { it.startMs })
+        override suspend fun getFailedSegments(projectId: String): List<TranscriptSegmentEntity> =
+            store.value.values.filter { it.projectId == projectId && !it.isDeleted && it.translationStatus == "FAILED" }
+                .sortedWith(compareBy({ it.startMs }, { it.orderIndex }))
         override suspend fun getSegmentById(segmentId: String): TranscriptSegmentEntity? = store.value[segmentId]
         override suspend fun upsertSegment(entity: TranscriptSegmentEntity) { store.value = store.value + (entity.id to entity) }
         override suspend fun upsertSegments(entities: List<TranscriptSegmentEntity>) {
             val next = store.value.toMutableMap()
             entities.forEach { next[it.id] = it }
             store.value = next
+        }
+        override suspend fun updateSegmentTranslation(
+            segmentId: String,
+            targetText: String,
+            translationStatus: String,
+            translationError: String?,
+            updatedAtEpochMs: Long
+        ): Int {
+            val current = store.value[segmentId] ?: return 0
+            store.value = store.value + (segmentId to current.copy(
+                targetText = targetText,
+                translationStatus = translationStatus,
+                translationError = translationError,
+                updatedAtEpochMs = updatedAtEpochMs
+            ))
+            return 1
         }
         override suspend fun softDeleteSegment(segmentId: String, deletedAtEpochMs: Long): Int {
             val current = store.value[segmentId] ?: return 0

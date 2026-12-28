@@ -14,8 +14,8 @@ env:
   WHISPER_TAG: v1.9.6
   NDK_VERSION: 27.2.12479018
   CMAKE_VERSION: 3.22.1
-  APK_NAME: nova-dub-v0.2.1-phase2-debug.apk
-  RELEASE_TAG: v0.2.1-phase2
+  APK_NAME: nova-dub-v0.3.0-phase3a-debug.apk
+  RELEASE_TAG: v0.3.0-phase3a
 
 jobs:
   build-and-test:
@@ -56,10 +56,10 @@ jobs:
 
       - name: Run unit tests
         run: |
-          ./gradlew :core:ai:test :core:data:testDebugUnitTest :core:media:testDebugUnitTest :core:whisper:testDebugUnitTest \
+          ./gradlew :core:ai:test :core:data:testDebugUnitTest :core:media:testDebugUnitTest :core:whisper:testDebugUnitTest :core:translation:testDebugUnitTest \
             -PWHISPER_CPP_SOURCE_DIR="${RUNNER_TEMP}/whisper.cpp" --stacktrace
 
-      - name: Build Debug APK (with native whisper.cpp)
+      - name: Build Debug APK (with native whisper.cpp + ONNX Runtime Android)
         run: |
           ./gradlew :app:assembleDebug \
             -PWHISPER_CPP_SOURCE_DIR="${RUNNER_TEMP}/whisper.cpp" --stacktrace
@@ -70,7 +70,7 @@ jobs:
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: nova-dub-phase2-debug-apk
+          name: nova-dub-phase3a-debug-apk
           path: ${{ env.APK_NAME }}
           retention-days: 30
 
@@ -83,7 +83,7 @@ jobs:
             gh release upload "${RELEASE_TAG}" "${APK_NAME}" --clobber
           else
             gh release create "${RELEASE_TAG}" "${APK_NAME}" \
-              --title "NOVA DUB ${RELEASE_TAG} (Audio Extraction + Offline Whisper.cpp)" \
-              --notes "Phase 2 Android tablet debug APK featuring real MediaExtractor/MediaCodec 16 kHz mono PCM WAV audio extraction, official ggml-org/whisper.cpp v1.9.6 NDK/JNI integration, app-private Model Manager (tiny.en / base.en with SHA-256 verification), WorkManager background transcription, and upgraded Transcript Editor (restore deleted segments + SRT & JSON export). Telugu translation remains deferred to Phase 3." \
+              --title "NOVA DUB ${RELEASE_TAG} (IndicTrans2 Translation Foundation + Phase 2 Verified)" \
+              --notes "Phase 3A Android tablet debug APK preserving all Phase 2 verified features (MediaExtractor/MediaCodec WAV extraction, offline whisper.cpp v1.9.6, durable soft-delete/restore, SRT/JSON export) and adding the AI4Bharat IndicTrans2 Distilled 200M (eng_Latn -> tel_Telu) foundation: new :core:translation module with ONNX Runtime Android 1.20.0 session caching, Room v3 lossless migration (translationStatus/translationError), SHA-256 verified INT8 ONNX Model Manager bundle download (~317 MB / 303 MiB outside APK), WorkManager batch translation & retry-failed queue, and side-by-side EN/TE Transcript Editor UI. Native SentencePiece tokenization (model.SRC/model.TGT) and KV-cache decode loop remain cleanly deferred to Phase 3B; no fake or online translations are performed." \
               --prerelease
           fi

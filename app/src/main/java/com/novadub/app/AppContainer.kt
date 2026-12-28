@@ -9,14 +9,15 @@ import com.novadub.core.data.saf.SafVideoImporter
 import com.novadub.core.database.NovaDubDatabase
 import com.novadub.core.media.audio.AudioExtractionService
 import com.novadub.core.media.player.StudioPlayerController
+import com.novadub.core.translation.IndicTrans2ModelManager
+import com.novadub.core.translation.OnnxIndicTrans2Engine
 import com.novadub.core.whisper.WhisperModelManager
 import com.novadub.core.whisper.WhisperTranscriptionService
 
 /**
  * Lightweight, explicit dependency container.
- * Phase 2 wires real Android MediaExtractor/MediaCodec audio extraction and
- * offline ggml-org/whisper.cpp inference while keeping Telugu translation/TTS
- * cleanly deferred behind interfaces for Phase 3+.
+ * Phase 3A adds AI4Bharat IndicTrans2 200M ONNX Runtime Android foundation alongside
+ * Phase 2 MediaExtractor/MediaCodec audio extraction and offline whisper.cpp inference.
  */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -35,8 +36,13 @@ class AppContainer(context: Context) {
     val whisperTranscriptionService: WhisperTranscriptionService = WhisperTranscriptionService(
         modelManager = whisperModelManager
     )
+    val translationModelManager: IndicTrans2ModelManager = IndicTrans2ModelManager(appContext)
+    val indicTrans2Engine: OnnxIndicTrans2Engine = OnnxIndicTrans2Engine(
+        modelManager = translationModelManager
+    )
     val pipelineRegistry: PipelineRegistry = PipelineRegistry(
         audioExtractor = audioExtractionService,
-        speechRecognizer = whisperTranscriptionService
+        speechRecognizer = whisperTranscriptionService,
+        translator = indicTrans2Engine
     )
 }

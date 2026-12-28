@@ -24,6 +24,9 @@ workManager = "2.9.1"
 # Media playback (Media3 ExoPlayer)
 media3 = "1.4.1"
 
+# Local ONNX inference runtime (Phase 3A IndicTrans2 foundation — MIT License)
+onnxRuntime = "1.20.0"
+
 # Async
 coroutines = "1.9.0"
 
@@ -66,6 +69,9 @@ androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx"
 androidx-media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 androidx-media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
 androidx-media3-common = { group = "androidx.media3", name = "media3-common", version.ref = "media3" }
+
+# ONNX Runtime Android
+onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxRuntime" }
 
 # Unit testing
 junit = { group = "junit", name = "junit", version.ref = "junit" }

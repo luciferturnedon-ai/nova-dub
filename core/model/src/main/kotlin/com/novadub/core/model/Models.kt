@@ -90,7 +90,9 @@ data class TranscriptSegment(
     val sourceText: String,
     val targetText: String = "",
     val notes: String = "",
-    val updatedAtEpochMs: Long
+    val updatedAtEpochMs: Long,
+    val translationStatus: TranslationStatus = if (targetText.isNotBlank()) TranslationStatus.MANUAL else TranslationStatus.PENDING,
+    val translationError: String? = null
 ) {
     val durationMs: Long
         get() = (endMs - startMs).coerceAtLeast(0L)

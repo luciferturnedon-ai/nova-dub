@@ -198,8 +198,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 MetadataRow("Application", "NOVA DUB Studio")
                 MetadataRow("Version", BuildConfig.VERSION_NAME)
-                MetadataRow("Architecture", "Kotlin · Compose · Media3 · Room · WorkManager · whisper.cpp")
-                MetadataRow("Permissions Declared", "INTERNET only (user-approved model downloads; offline STT)")
+                MetadataRow("Architecture", "Kotlin · Compose · Media3 · Room · WorkManager · whisper.cpp · ONNX Runtime")
+                MetadataRow("Permissions Declared", "INTERNET only (user-approved model downloads; local-first AI)")
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StudioSecondaryButton(

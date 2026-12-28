@@ -31,9 +31,14 @@ import com.novadub.core.model.SrtFormatter
 import com.novadub.core.model.StudioResult
 import com.novadub.core.model.TranscriptJsonExporter
 import com.novadub.core.model.TranscriptSegment
+import com.novadub.core.model.TranslationBatchMode
+import com.novadub.core.model.TranslationModelStatus
+import com.novadub.core.model.TranslationStatus
 import com.novadub.core.model.VideoAsset
 import com.novadub.core.model.VoiceAssignment
 import com.novadub.core.model.WhisperModelStatus
+import com.novadub.core.translation.IndicTrans2ModelManager
+import com.novadub.core.translation.TranslationWorker
 import com.novadub.core.whisper.TranscriptionWorker
 import com.novadub.core.whisper.WhisperModelManager
 import kotlinx.coroutines.CancellationException
@@ -70,6 +75,17 @@ data class TranscriptionUiState(
     val lastCompletedSegmentCount: Int? = null
 )
 
+data class TranslationUiState(
+    val isRunning: Boolean = false,
+    val progress: Float = 0f,
+    val completedCount: Int = 0,
+    val totalCount: Int = 0,
+    val translatedCount: Int = 0,
+    val failedCount: Int = 0,
+    val message: String = "",
+    val errorMessage: String? = null
+)
+
 data class StudioUiState(
     val activeProjectId: String? = null,
     val isLoading: Boolean = false,
@@ -87,6 +103,7 @@ class StudioViewModel(
     private val safVideoImporter: SafVideoImporter,
     private val audioExtractionService: AudioExtractionService,
     val whisperModelManager: WhisperModelManager,
+    val translationModelManager: IndicTrans2ModelManager,
     val playerController: StudioPlayerController,
     val pipelineRegistry: PipelineRegistry
 ) : ViewModel() {
@@ -100,7 +117,11 @@ class StudioViewModel(
     private val _transcriptionState = MutableStateFlow(TranscriptionUiState())
     val transcriptionState: StateFlow<TranscriptionUiState> = _transcriptionState.asStateFlow()
 
+    private val _translationState = MutableStateFlow(TranslationUiState())
+    val translationState: StateFlow<TranslationUiState> = _translationState.asStateFlow()
+
     val whisperModels: StateFlow<List<WhisperModelStatus>> = whisperModelManager.modelStatuses
+    val translationModels: StateFlow<List<TranslationModelStatus>> = translationModelManager.modelStatuses
 
     val projects: StateFlow<List<DubProject>> = projectRepository.observeProjects()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -113,7 +134,9 @@ class StudioViewModel(
 
     private var extractionJob: Job? = null
     private var modelDownloadJob: Job? = null
+    private var translationDownloadJob: Job? = null
     private var transcriptionObserverJob: Job? = null
+    private var translationObserverJob: Job? = null
 
     val activeProject: StateFlow<DubProject?> = activeProjectIdFlow
         .flatMapLatest { id ->
@@ -141,6 +164,7 @@ class StudioViewModel(
 
     init {
         whisperModelManager.refresh()
+        translationModelManager.refresh()
         viewModelScope.launch {
             projects.collect { list ->
                 val current = activeProjectIdFlow.value
@@ -159,6 +183,7 @@ class StudioViewModel(
         _uiState.update { it.copy(activeProjectId = projectId, errorMessage = null) }
         refreshExtractedAudioForProject(projectId)
         observeTranscriptionWork(projectId)
+        observeTranslationWork(projectId)
 
         if (verifyUri) {
             viewModelScope.launch {
@@ -468,6 +493,159 @@ class StudioViewModel(
         showStatus("Cancelling offline transcription…")
     }
 
+    // --- Phase 3A: AI4Bharat IndicTrans2 Telugu Translation (Independent of Whisper) ---
+
+    private fun observeTranslationWork(projectId: String) {
+        translationObserverJob?.cancel()
+        translationObserverJob = viewModelScope.launch {
+            WorkManager.getInstance(appContext)
+                .getWorkInfosForUniqueWorkFlow(TranslationWorker.uniqueWorkName(projectId))
+                .collect { infos ->
+                    val info = infos.firstOrNull() ?: run {
+                        _translationState.value = TranslationUiState()
+                        return@collect
+                    }
+                    when (info.state) {
+                        WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> {
+                            _translationState.update {
+                                it.copy(
+                                    isRunning = true,
+                                    progress = 0.02f,
+                                    message = "Queued IndicTrans2 Telugu translation…",
+                                    errorMessage = null
+                                )
+                            }
+                        }
+                        WorkInfo.State.RUNNING -> {
+                            val pct = info.progress.getInt(TranslationWorker.KEY_PROGRESS_PCT, 0)
+                            val completed = info.progress.getInt(TranslationWorker.KEY_COMPLETED_COUNT, 0)
+                            val total = info.progress.getInt(TranslationWorker.KEY_TOTAL_COUNT, 0)
+                            val msg = info.progress.getString(TranslationWorker.KEY_MESSAGE)
+                                ?: "Translating English → Telugu (eng_Latn → tel_Telu)…"
+                            _translationState.update {
+                                it.copy(
+                                    isRunning = true,
+                                    progress = (pct / 100f).coerceIn(0f, 1f),
+                                    completedCount = completed,
+                                    totalCount = total,
+                                    message = msg,
+                                    errorMessage = null
+                                )
+                            }
+                        }
+                        WorkInfo.State.SUCCEEDED -> {
+                            val translated = info.outputData.getInt(TranslationWorker.KEY_TRANSLATED_COUNT, 0)
+                            val failed = info.outputData.getInt(TranslationWorker.KEY_FAILED_COUNT, 0)
+                            val msg = info.outputData.getString(TranslationWorker.KEY_MESSAGE)
+                                ?: "Translated $translated segment(s)."
+                            _translationState.update {
+                                it.copy(
+                                    isRunning = false,
+                                    progress = 1f,
+                                    translatedCount = translated,
+                                    failedCount = failed,
+                                    message = msg,
+                                    errorMessage = null
+                                )
+                            }
+                        }
+                        WorkInfo.State.FAILED -> {
+                            val err = info.outputData.getString(TranslationWorker.KEY_ERROR)
+                                ?: "Translation could not complete."
+                            _translationState.update {
+                                it.copy(
+                                    isRunning = false,
+                                    progress = 0f,
+                                    message = "",
+                                    errorMessage = err
+                                )
+                            }
+                        }
+                        WorkInfo.State.CANCELLED -> {
+                            _translationState.update {
+                                it.copy(
+                                    isRunning = false,
+                                    progress = 0f,
+                                    message = "Translation cancelled. Already-saved segments were preserved.",
+                                    errorMessage = null
+                                )
+                            }
+                        }
+                    }
+                }
+        }
+    }
+
+    fun startTranslationForActiveProject(mode: TranslationBatchMode = TranslationBatchMode.PENDING_AND_FAILED) {
+        val project = activeProject.value ?: run {
+            showError("Create or select a project first.")
+            return
+        }
+        if (_translationState.value.isRunning) {
+            showStatus("Translation is already running for this project.")
+            return
+        }
+        if (activeTranscript.value.isEmpty()) {
+            showError("Add or transcribe English segments before translating to Telugu.")
+            return
+        }
+        if (!translationModelManager.isModelComplete()) {
+            val msg = "IndicTrans2 200M INT8 ONNX model is not downloaded yet. Open Model Manager to review size (~310 MB) and download."
+            _translationState.update { it.copy(errorMessage = msg) }
+            showError(msg)
+            return
+        }
+        _translationState.update {
+            it.copy(
+                isRunning = true,
+                progress = 0.01f,
+                message = "Starting IndicTrans2 (eng_Latn → tel_Telu)…",
+                errorMessage = null
+            )
+        }
+        TranslationWorker.enqueue(appContext, project.id, mode)
+        observeTranslationWork(project.id)
+    }
+
+    fun cancelTranslation() {
+        val projectId = activeProjectIdFlow.value ?: return
+        TranslationWorker.cancel(appContext, projectId)
+        showStatus("Cancelling translation…")
+    }
+
+    fun downloadTranslationModel(modelId: String = IndicTrans2ModelManager.DEFAULT_ONNX_MODEL_ID) {
+        if (translationDownloadJob?.isActive == true) {
+            showStatus("A translation model download is already in progress.")
+            return
+        }
+        translationDownloadJob = viewModelScope.launch {
+            try {
+                when (val result = translationModelManager.downloadModelBundle(modelId)) {
+                    is StudioResult.Success -> showStatus("Downloaded & verified IndicTrans2 200M INT8 ONNX bundle.")
+                    is StudioResult.Error -> showError(result.message)
+                }
+            } catch (_: CancellationException) {
+                showStatus("Translation model download cancelled; partial files removed.")
+            }
+        }
+    }
+
+    fun cancelTranslationModelDownload() {
+        translationDownloadJob?.cancel()
+        translationDownloadJob = null
+    }
+
+    fun selectTranslationModel(modelId: String) {
+        translationModelManager.selectModel(modelId)
+    }
+
+    fun deleteTranslationModel(modelId: String) {
+        when (val result = translationModelManager.deleteModel(modelId)) {
+            is StudioResult.Success -> showStatus("Deleted translation model from app-private storage.")
+            is StudioResult.Error -> showError(result.message)
+        }
+    }
+
     // --- Project Management (Phase 1 preserved) ---
 
     fun recordScreenVisit(route: String) {
@@ -535,6 +713,7 @@ class StudioViewModel(
     fun deleteProject(projectId: String) {
         viewModelScope.launch {
             TranscriptionWorker.cancel(appContext, projectId)
+            TranslationWorker.cancel(appContext, projectId)
             when (val result = projectRepository.deleteProject(projectId)) {
                 is StudioResult.Success -> {
                     runCatching {
@@ -728,17 +907,28 @@ class StudioViewModel(
             return
         }
         viewModelScope.launch {
+            val existing = existingId?.let { id -> activeTranscript.value.firstOrNull { it.id == id } }
+            val cleanTarget = targetText.trim()
+            val nextStatus = when {
+                existing != null && cleanTarget != existing.targetText && cleanTarget.isNotEmpty() -> TranslationStatus.MANUAL
+                existing != null && cleanTarget.isEmpty() -> TranslationStatus.PENDING
+                existing != null -> existing.translationStatus
+                cleanTarget.isNotEmpty() -> TranslationStatus.MANUAL
+                else -> TranslationStatus.PENDING
+            }
             val segment = TranscriptSegment(
                 id = existingId ?: UUID.randomUUID().toString(),
                 projectId = projectId,
-                orderIndex = activeTranscript.value.size,
+                orderIndex = existing?.orderIndex ?: activeTranscript.value.size,
                 startMs = startMs,
                 endMs = endMs,
                 speakerLabel = speakerLabel.trim().ifBlank { "Speaker 1" },
                 sourceText = sourceText.trim(),
-                targetText = targetText.trim(),
+                targetText = cleanTarget,
                 notes = notes.trim(),
-                updatedAtEpochMs = System.currentTimeMillis()
+                updatedAtEpochMs = System.currentTimeMillis(),
+                translationStatus = nextStatus,
+                translationError = if (nextStatus == TranslationStatus.MANUAL || nextStatus == TranslationStatus.PENDING) null else existing?.translationError
             )
             when (val result = projectRepository.upsertTranscriptSegment(segment)) {
                 is StudioResult.Success -> showStatus("Transcript segment saved.")
@@ -932,7 +1122,9 @@ class StudioViewModel(
     override fun onCleared() {
         extractionJob?.cancel()
         modelDownloadJob?.cancel()
+        translationDownloadJob?.cancel()
         transcriptionObserverJob?.cancel()
+        translationObserverJob?.cancel()
         playerController.pause()
         super.onCleared()
     }
@@ -950,6 +1142,7 @@ class StudioViewModel(
                 safVideoImporter = container.safVideoImporter,
                 audioExtractionService = container.audioExtractionService,
                 whisperModelManager = container.whisperModelManager,
+                translationModelManager = container.translationModelManager,
                 playerController = container.playerController,
                 pipelineRegistry = container.pipelineRegistry
             ) as T

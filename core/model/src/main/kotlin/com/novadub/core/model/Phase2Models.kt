@@ -103,6 +103,8 @@ object TranscriptJsonExporter {
                 appendLine("      \"speakerLabel\": ${jsonString(seg.speakerLabel)},")
                 appendLine("      \"sourceText\": ${jsonString(seg.sourceText)},")
                 appendLine("      \"targetText\": ${jsonString(seg.targetText)},")
+                appendLine("      \"translationStatus\": ${jsonString(seg.translationStatus.name)},")
+                appendLine("      \"translationError\": ${seg.translationError?.let { jsonString(it) } ?: "null"},")
                 appendLine("      \"notes\": ${jsonString(seg.notes)}")
                 append("    }")
                 if (index < ordered.lastIndex) append(",")

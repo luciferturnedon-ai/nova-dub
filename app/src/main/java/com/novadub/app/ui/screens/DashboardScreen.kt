@@ -129,8 +129,8 @@ fun DashboardScreen(
         if (showPhase1Banner) {
             item {
                 NoticeBanner(
-                    title = "Phase 2 Active · Audio Extraction & Offline Whisper.cpp",
-                    message = "Extract 16 kHz mono PCM WAV audio from imported videos, download SHA-256 verified tiny.en / base.en models, and transcribe English dialogue offline. Telugu translation (IndicTrans2) and TTS are reserved for Phase 3+.",
+                    title = "Phase 3A Active · Whisper.cpp + IndicTrans2 Foundation",
+                    message = "Audio extraction, offline English Whisper.cpp transcription, durable delete/restore, and SRT/JSON export are live. IndicTrans2 200M ONNX Runtime foundation (`eng_Latn → tel_Telu`) and Model Manager are ready; native SentencePiece tokenization lands in Phase 3B.",
                     actionLabel = "Models",
                     onAction = onOpenModelManager
                 )

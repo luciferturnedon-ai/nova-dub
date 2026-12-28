@@ -303,6 +303,31 @@ class RoomProjectRepository(
     override suspend fun getDeletedTranscriptSegments(projectId: String): List<TranscriptSegment> =
         transcriptDao.getDeletedSegments(projectId).map { it.toDomain() }
 
+    override suspend fun getFailedTranscriptSegments(projectId: String): List<TranscriptSegment> =
+        transcriptDao.getFailedSegments(projectId).map { it.toDomain() }
+
+    override suspend fun updateSegmentTranslation(
+        segmentId: String,
+        targetText: String,
+        status: com.novadub.core.model.TranslationStatus,
+        errorMessage: String?
+    ): StudioResult<Unit> = try {
+        val affected = transcriptDao.updateSegmentTranslation(
+            segmentId = segmentId,
+            targetText = targetText,
+            translationStatus = status.name,
+            translationError = errorMessage,
+            updatedAtEpochMs = clock()
+        )
+        if (affected > 0) {
+            StudioResult.Success(Unit)
+        } else {
+            StudioResult.Error("Transcript segment not found for translation update.", StudioErrorCode.NOT_FOUND)
+        }
+    } catch (ex: Exception) {
+        StudioResult.Error(ex.message ?: "Failed to save translated Telugu text.", StudioErrorCode.DATABASE_ERROR, ex)
+    }
+
     override suspend fun upsertTranscriptSegment(segment: TranscriptSegment): StudioResult<Unit> {
         if (segment.startMs < 0L || segment.endMs <= segment.startMs) {
             return StudioResult.Error(

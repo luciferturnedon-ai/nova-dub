@@ -23,6 +23,9 @@ interface TranscriptDao {
     @Query("SELECT * FROM transcript_segments WHERE projectId = :projectId AND isDeleted = 1 ORDER BY deletedAtEpochMs DESC, startMs ASC, orderIndex ASC")
     suspend fun getDeletedSegments(projectId: String): List<TranscriptSegmentEntity>
 
+    @Query("SELECT * FROM transcript_segments WHERE projectId = :projectId AND isDeleted = 0 AND translationStatus = 'FAILED' ORDER BY startMs ASC, orderIndex ASC")
+    suspend fun getFailedSegments(projectId: String): List<TranscriptSegmentEntity>
+
     @Query("SELECT * FROM transcript_segments WHERE id = :segmentId LIMIT 1")
     suspend fun getSegmentById(segmentId: String): TranscriptSegmentEntity?
 
@@ -31,6 +34,19 @@ interface TranscriptDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSegments(entities: List<TranscriptSegmentEntity>)
+
+    /**
+     * Updates ONLY translated Telugu text, status, and error detail in place.
+     * Guarantees segment ID, timestamps, speakerLabel, sourceText, orderIndex, and isDeleted are never modified.
+     */
+    @Query("UPDATE transcript_segments SET targetText = :targetText, translationStatus = :translationStatus, translationError = :translationError, updatedAtEpochMs = :updatedAtEpochMs WHERE id = :segmentId")
+    suspend fun updateSegmentTranslation(
+        segmentId: String,
+        targetText: String,
+        translationStatus: String,
+        translationError: String?,
+        updatedAtEpochMs: Long
+    ): Int
 
     /**
      * Soft-deletes a segment in place so all original metadata (ID, timestamps, speaker, text, orderIndex)

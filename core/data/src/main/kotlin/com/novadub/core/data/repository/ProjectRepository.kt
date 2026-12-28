@@ -67,7 +67,14 @@ interface ProjectRepository {
     // Transcript CRUD (manual Phase 1 editing, persisted in Room with soft-delete & restore)
     suspend fun getTranscriptSegments(projectId: String): List<TranscriptSegment>
     suspend fun getDeletedTranscriptSegments(projectId: String): List<TranscriptSegment>
+    suspend fun getFailedTranscriptSegments(projectId: String): List<TranscriptSegment>
     suspend fun upsertTranscriptSegment(segment: TranscriptSegment): StudioResult<Unit>
+    suspend fun updateSegmentTranslation(
+        segmentId: String,
+        targetText: String,
+        status: com.novadub.core.model.TranslationStatus,
+        errorMessage: String? = null
+    ): StudioResult<Unit>
     suspend fun deleteTranscriptSegment(segmentId: String): StudioResult<Unit>
     suspend fun restoreTranscriptSegment(segmentId: String): StudioResult<TranscriptSegment>
 

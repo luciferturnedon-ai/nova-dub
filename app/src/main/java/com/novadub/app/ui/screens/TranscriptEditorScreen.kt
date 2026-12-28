@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -44,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.novadub.app.state.AudioExtractionUiState
 import com.novadub.app.state.TranscriptionUiState
+import com.novadub.app.state.TranslationUiState
 import com.novadub.core.designsystem.components.ActiveProjectStrip
 import com.novadub.core.designsystem.components.EmptyStateCard
 import com.novadub.core.designsystem.components.PillBadge
@@ -55,6 +57,9 @@ import com.novadub.core.designsystem.components.StudioSecondaryButton
 import com.novadub.core.designsystem.theme.NovaDubTheme
 import com.novadub.core.model.DubProject
 import com.novadub.core.model.TranscriptSegment
+import com.novadub.core.model.TranslationBatchMode
+import com.novadub.core.model.TranslationModelStatus
+import com.novadub.core.model.TranslationStatus
 import com.novadub.core.model.WhisperModelStatus
 import com.novadub.core.model.formatTimestamp
 
@@ -65,7 +70,9 @@ fun TranscriptEditorScreen(
     deletedSegments: List<TranscriptSegment>,
     extractionState: AudioExtractionUiState,
     transcriptionState: TranscriptionUiState,
+    translationState: TranslationUiState,
     whisperModels: List<WhisperModelStatus>,
+    translationModels: List<TranslationModelStatus>,
     currentPlaybackPositionMs: Long,
     isWideLayout: Boolean,
     onExtractAudio: () -> Unit,
@@ -73,6 +80,8 @@ fun TranscriptEditorScreen(
     onSelectWhisperModel: (String) -> Unit,
     onStartTranscription: () -> Unit,
     onCancelTranscription: () -> Unit,
+    onStartTranslation: (TranslationBatchMode) -> Unit,
+    onCancelTranslation: () -> Unit,
     onOpenModelManager: () -> Unit,
     onAddOrUpdateSegment: (
         existingId: String?,
@@ -259,6 +268,114 @@ fun TranscriptEditorScreen(
         }
 
         item {
+            val selectedTransModel = translationModels.firstOrNull { it.isSelected && it.spec.isAndroidOnnxReady }
+                ?: translationModels.firstOrNull { it.spec.isAndroidOnnxReady }
+            val transModelDownloaded = selectedTransModel?.isDownloaded == true
+            val failedCount = segments.count { it.translationStatus == TranslationStatus.FAILED }
+
+            StudioCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SectionHeader(
+                        title = "IndicTrans2 Translation (eng_Latn → tel_Telu)",
+                        modifier = Modifier.weight(1f)
+                    )
+                    PillBadge(
+                        label = when {
+                            translationState.isRunning -> "Translating"
+                            selectedTransModel?.isDownloading == true -> "Downloading"
+                            transModelDownloaded -> "Model Ready · Tokenizer 3B"
+                            else -> "Model Missing"
+                        },
+                        background = when {
+                            translationState.isRunning -> NovaDubTheme.colors.accentAmberDim
+                            transModelDownloaded -> NovaDubTheme.colors.statusGreenDim
+                            else -> NovaDubTheme.colors.surfaceElevated
+                        },
+                        foreground = when {
+                            translationState.isRunning -> NovaDubTheme.colors.accentAmber
+                            transModelDownloaded -> NovaDubTheme.colors.statusGreen
+                            else -> NovaDubTheme.colors.textSecondary
+                        }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (transModelDownloaded) {
+                        "ONNX INT8 200M bundle verified in app-private storage. Phase 3A prepares the ONNX Runtime engine; native SentencePiece tokenization lands in Phase 3B. Manual Telugu editing works now."
+                    } else {
+                        "Download IndicTrans2 Distilled 200M ONNX INT8 (~310 MB, MIT License) in Model Manager. Original English lines, IDs, and timestamps are never modified."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NovaDubTheme.colors.textSecondary
+                )
+
+                if (translationState.isRunning) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LinearProgressIndicator(
+                        progress = { translationState.progress.coerceIn(0f, 1f) },
+                        color = NovaDubTheme.colors.accentAmber,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = translationState.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NovaDubTheme.colors.accentAmber
+                    )
+                }
+
+                translationState.errorMessage?.let { err ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NovaDubTheme.colors.statusRose
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (!transModelDownloaded) {
+                        StudioSecondaryButton(
+                            text = "Translation Model",
+                            icon = Icons.Rounded.Download,
+                            onClick = onOpenModelManager
+                        )
+                    }
+                    if (translationState.isRunning) {
+                        StudioSecondaryButton(
+                            text = "Cancel Translation",
+                            icon = Icons.Rounded.Close,
+                            onClick = onCancelTranslation
+                        )
+                    } else {
+                        StudioPrimaryButton(
+                            text = "Translate to Telugu",
+                            icon = Icons.Rounded.Translate,
+                            enabled = segments.isNotEmpty() && activeProject != null,
+                            onClick = { onStartTranslation(TranslationBatchMode.PENDING_AND_FAILED) }
+                        )
+                        if (failedCount > 0) {
+                            StudioSecondaryButton(
+                                text = "Retry Failed ($failedCount)",
+                                icon = Icons.Rounded.Refresh,
+                                onClick = { onStartTranslation(TranslationBatchMode.RETRY_FAILED_ONLY) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -329,6 +446,13 @@ fun TranscriptEditorScreen(
             }
         } else {
             items(filtered, key = { it.id }) { segment ->
+                val (statusBg, statusFg) = when (segment.translationStatus) {
+                    TranslationStatus.TRANSLATED -> NovaDubTheme.colors.statusGreenDim to NovaDubTheme.colors.statusGreen
+                    TranslationStatus.MANUAL -> NovaDubTheme.colors.accentCyanDim to NovaDubTheme.colors.accentCyan
+                    TranslationStatus.FAILED -> NovaDubTheme.colors.statusRoseDim to NovaDubTheme.colors.statusRose
+                    TranslationStatus.SKIPPED -> NovaDubTheme.colors.surfaceElevated to NovaDubTheme.colors.textMuted
+                    TranslationStatus.PENDING -> NovaDubTheme.colors.accentAmberDim to NovaDubTheme.colors.accentAmber
+                }
                 StudioCard(contentPadding = PaddingValues(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -348,6 +472,11 @@ fun TranscriptEditorScreen(
                                 label = segment.speakerLabel,
                                 background = NovaDubTheme.colors.surfaceElevated,
                                 foreground = NovaDubTheme.colors.textSecondary
+                            )
+                            PillBadge(
+                                label = segment.translationStatus.label,
+                                background = statusBg,
+                                foreground = statusFg
                             )
                         }
                         Row {
@@ -374,18 +503,60 @@ fun TranscriptEditorScreen(
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "EN: ${segment.sourceText.ifBlank { "—" }}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = NovaDubTheme.colors.textPrimary
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "TE: ${segment.targetText.ifBlank { "(pending Phase 3 IndicTrans2 Telugu translation)" }}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (segment.targetText.isBlank()) NovaDubTheme.colors.textMuted else NovaDubTheme.colors.accentAmber
-                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    if (isWideLayout) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "ENGLISH (eng_Latn)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = NovaDubTheme.colors.textMuted
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = segment.sourceText.ifBlank { "—" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = NovaDubTheme.colors.textPrimary
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "TELUGU (tel_Telu · తెలుగు)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = NovaDubTheme.colors.textMuted
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = segment.targetText.ifBlank { "(pending IndicTrans2 translation or manual edit)" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (segment.targetText.isBlank()) NovaDubTheme.colors.textMuted else NovaDubTheme.colors.accentAmber
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "EN: ${segment.sourceText.ifBlank { "—" }}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = NovaDubTheme.colors.textPrimary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "TE: ${segment.targetText.ifBlank { "(pending IndicTrans2 translation or manual edit)" }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (segment.targetText.isBlank()) NovaDubTheme.colors.textMuted else NovaDubTheme.colors.accentAmber
+                        )
+                    }
+                    segment.translationError?.let { terr ->
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Translation error: $terr",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NovaDubTheme.colors.statusRose
+                        )
+                    }
                     if (segment.notes.isNotBlank()) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
@@ -480,7 +651,7 @@ private fun SegmentEditorDialog(
                 OutlinedTextField(
                     value = teluguText,
                     onValueChange = { teluguText = it },
-                    label = { Text("Telugu Target (optional in Phase 2)") },
+                    label = { Text("Telugu Translation (tel_Telu · తెలుగు)") },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )

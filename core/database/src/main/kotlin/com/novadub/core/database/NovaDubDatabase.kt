@@ -19,7 +19,7 @@ import com.novadub.core.database.entity.VoiceAssignmentEntity
         TranscriptSegmentEntity::class,
         VoiceAssignmentEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class NovaDubDatabase : RoomDatabase() {
@@ -45,6 +45,21 @@ abstract class NovaDubDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Lossless migration adding per-segment IndicTrans2 translation state & error tracking
+         * without modifying any existing Phase 2 IDs, timestamps, speakers, English text, or soft-delete flags.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE transcript_segments ADD COLUMN translationStatus TEXT NOT NULL DEFAULT 'PENDING'"
+                )
+                db.execSQL(
+                    "ALTER TABLE transcript_segments ADD COLUMN translationError TEXT"
+                )
+            }
+        }
+
         @Volatile
         private var instance: NovaDubDatabase? = null
 
@@ -55,7 +70,7 @@ abstract class NovaDubDatabase : RoomDatabase() {
                     NovaDubDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

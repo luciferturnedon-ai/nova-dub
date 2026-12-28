@@ -125,7 +125,13 @@ fun TranscriptSegmentEntity.toDomain(): TranscriptSegment = TranscriptSegment(
     sourceText = sourceText,
     targetText = targetText,
     notes = notes,
-    updatedAtEpochMs = updatedAtEpochMs
+    updatedAtEpochMs = updatedAtEpochMs,
+    translationStatus = enumValueOrDefault(
+        translationStatus,
+        if (targetText.isNotBlank()) com.novadub.core.model.TranslationStatus.MANUAL
+        else com.novadub.core.model.TranslationStatus.PENDING
+    ),
+    translationError = translationError
 )
 
 fun TranscriptSegment.toEntity(): TranscriptSegmentEntity = TranscriptSegmentEntity(
@@ -138,7 +144,9 @@ fun TranscriptSegment.toEntity(): TranscriptSegmentEntity = TranscriptSegmentEnt
     sourceText = sourceText,
     targetText = targetText,
     notes = notes,
-    updatedAtEpochMs = updatedAtEpochMs
+    updatedAtEpochMs = updatedAtEpochMs,
+    translationStatus = translationStatus.name,
+    translationError = translationError
 )
 
 fun VoiceAssignmentEntity.toDomain(): VoiceAssignment = VoiceAssignment(

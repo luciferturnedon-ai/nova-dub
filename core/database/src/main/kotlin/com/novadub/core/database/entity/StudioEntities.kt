@@ -30,7 +30,9 @@ data class TranscriptSegmentEntity(
     val notes: String,
     val updatedAtEpochMs: Long,
     @ColumnInfo(defaultValue = "0") val isDeleted: Boolean = false,
-    val deletedAtEpochMs: Long? = null
+    val deletedAtEpochMs: Long? = null,
+    @ColumnInfo(defaultValue = "'PENDING'") val translationStatus: String = "PENDING",
+    val translationError: String? = null
 )
 
 @Entity(
