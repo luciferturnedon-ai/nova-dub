@@ -30,7 +30,8 @@ object IndicTrans2TextProcessor {
     }
 
     fun normalizeSource(text: String): String =
-        text.trim()
+        text.replace('\u00A0', ' ')
+            .trim()
             .replace("\u2018", "'")
             .replace("\u2019", "'")
             .replace("\u201C", "\"")

@@ -26,8 +26,8 @@ class TranslationModuleTest {
         assertEquals("eng_Latn", pair.sourceCode)
         assertEquals("tel_Telu", pair.targetCode)
         assertEquals(
-            "eng_Latn tel_Telu Hello, welcome home!",
-            IndicTrans2TextProcessor.formatInput("  “Hello,\u00A0 welcome home!”  ", pair)
+            "eng_Latn tel_Telu \"Hello, welcome home!\"",
+            IndicTrans2TextProcessor.formatInput("  \u201CHello,\u00A0 welcome home!\u201D  ", pair)
         )
     }
 
