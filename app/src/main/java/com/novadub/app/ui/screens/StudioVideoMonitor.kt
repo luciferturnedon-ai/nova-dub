@@ -127,12 +127,13 @@ fun StudioVideoMonitor(
                     )
                 }
             } else if (playbackState.errorMessage != null) {
+                val errorText = playbackState.errorMessage.orEmpty()
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.padding(24.dp)
                 ) {
                     Text(
-                        text = playbackState.errorMessage,
+                        text = errorText,
                         style = MaterialTheme.typography.bodyMedium,
                         color = NovaDubTheme.colors.statusRose
                     )
