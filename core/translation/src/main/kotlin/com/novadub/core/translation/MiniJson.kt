@@ -63,11 +63,12 @@ internal object MiniJson {
      * `generation_config.json`, `special_tokens_map.json`).
      */
     fun parseFlatObject(file: File): Map<String, Any?> {
-        BufferedReader(InputStreamReader(FileInputStream(file), Charsets.UTF_8), 8 * 1024).use { r ->
+        val raw = BufferedReader(InputStreamReader(FileInputStream(file), Charsets.UTF_8), 8 * 1024).use { r ->
             val p = StreamingParser(r)
-            return p.readValue() as? Map<*, *>
+            p.readValue() as? Map<*, *>
                 ?: throw IllegalStateException("Expected JSON object in ${file.name}")
-        }.entries.associate { (k, v) -> k.toString() to v }
+        }
+        return raw.entries.associate { (k, v) -> k.toString() to v }
     }
 
     /**
