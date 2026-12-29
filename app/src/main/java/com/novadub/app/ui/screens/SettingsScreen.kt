@@ -45,7 +45,8 @@ fun SettingsScreen(
     isWideLayout: Boolean,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     onClearCache: () -> Unit,
-    onResetSettings: () -> Unit
+    onResetSettings: () -> Unit,
+    multiEngineContent: (@Composable () -> Unit)? = null
 ) {
     var endpointDraft by remember(settings.optionalCloudEndpoint) {
         mutableStateOf(settings.optionalCloudEndpoint)
@@ -59,8 +60,16 @@ fun SettingsScreen(
         item {
             StudioScreenHeader(
                 title = "Application Settings",
-                subtitle = "Privacy-first defaults, optional hybrid cloud controls, FFmpeg license profile, and studio appearance."
+                subtitle = "Privacy-first defaults, multi-engine ASR & translation providers, hybrid cloud controls, and studio appearance."
             )
+        }
+
+        if (multiEngineContent != null) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    multiEngineContent()
+                }
+            }
         }
 
         item {
@@ -198,7 +207,7 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 MetadataRow("Application", "NOVA DUB Studio")
                 MetadataRow("Version", BuildConfig.VERSION_NAME)
-                MetadataRow("Architecture", "Kotlin · Compose · Media3 · Room · WorkManager · whisper.cpp · ONNX Runtime")
+                MetadataRow("Architecture", "Kotlin · Compose · Media3 · Room · WorkManager · whisper.cpp · Vosk · ONNX Runtime")
                 MetadataRow("Permissions Declared", "INTERNET only (user-approved model downloads; local-first AI)")
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

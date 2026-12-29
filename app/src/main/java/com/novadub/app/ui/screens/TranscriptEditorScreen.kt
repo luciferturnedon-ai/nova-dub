@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.DataObject
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
@@ -125,6 +126,7 @@ fun TranscriptEditorScreen(
     onApplyAsrCorrection: (AsrCorrectionSuggestion) -> Unit = {},
     onDismissAsrSuggestion: (String) -> Unit = {},
     onRevertAsrCorrection: (String) -> Unit = {},
+    onCompareSegment: ((TranscriptSegment) -> Unit)? = null,
     onOpenModelManager: () -> Unit,
     onAddOrUpdateSegment: (
         existingId: String?,
@@ -733,6 +735,15 @@ fun TranscriptEditorScreen(
                             }
                         }
                         Row {
+                            if (onCompareSegment != null) {
+                                IconButton(onClick = { onCompareSegment(segment) }) {
+                                    Icon(
+                                        imageVector = androidx.compose.material.icons.Icons.Rounded.CompareArrows,
+                                        contentDescription = "Compare translations",
+                                        tint = NovaDubTheme.colors.accentAmber
+                                    )
+                                }
+                            }
                             IconButton(onClick = { onSeekTo(segment.startMs) }) {
                                 Icon(
                                     imageVector = Icons.Rounded.PlayArrow,

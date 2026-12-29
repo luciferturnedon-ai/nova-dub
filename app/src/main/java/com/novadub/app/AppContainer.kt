@@ -12,6 +12,20 @@ import com.novadub.core.media.player.StudioPlayerController
 import com.novadub.core.accent.AccentModelManager
 import com.novadub.core.accent.DefaultEnglishLanguageVerifier
 import com.novadub.core.accent.OnnxEnglishAccentDetector
+import com.novadub.core.ai.multiengine.AsrEngineRegistry
+import com.novadub.core.ai.multiengine.TranslationProvider
+import com.novadub.core.model.TranslationProviderId
+import com.novadub.core.multiengine.DefaultLanguageIdentificationEngine
+import com.novadub.core.multiengine.GoogleTranslateApiProvider
+import com.novadub.core.multiengine.IndicTrans2ProviderAdapter
+import com.novadub.core.multiengine.MicrosoftTranslatorApiProvider
+import com.novadub.core.multiengine.MultiEngineComparisonService
+import com.novadub.core.multiengine.OpenAiCompatibleLlmProvider
+import com.novadub.core.multiengine.ProviderConfigRepository
+import com.novadub.core.multiengine.SherpaOnnxContractAdapter
+import com.novadub.core.multiengine.SileroVadEngine
+import com.novadub.core.multiengine.VoskOfflineAsrAdapter
+import com.novadub.core.multiengine.WhisperCppMultiEngineAdapter
 import com.novadub.core.translation.IndicTrans2ModelManager
 import com.novadub.core.translation.IndicTrans2OnnxAdapter
 import com.novadub.core.translation.NllbOfflineAdapter
@@ -23,9 +37,8 @@ import com.novadub.core.whisper.WhisperTranscriptionService
 
 /**
  * Lightweight, explicit dependency container.
- * Phase 3D adds offline English accent detection ([AccentModelManager], [OnnxEnglishAccentDetector],
- * [DefaultEnglishLanguageVerifier]) while preserving Phase 3C localization, Phase 3B IndicTrans2
- * 200M INT8 ONNX engine, Room v4 persistence, and Phase 2 audio extraction + whisper.cpp.
+ * Preserves Phase 2 whisper.cpp, Phase 3B IndicTrans2 200M INT8 ONNX, Phase 3C localization,
+ * and Phase 3D accent detection untouched while adding pluggable multi-engine ASR/LID/VAD/BYO-key providers.
  */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -63,11 +76,34 @@ class AppContainer(context: Context) {
         }
     )
     val englishLanguageVerifier: DefaultEnglishLanguageVerifier = DefaultEnglishLanguageVerifier()
+    val providerConfigRepository: ProviderConfigRepository = ProviderConfigRepository(appContext)
+    val voskAsrAdapter: VoskOfflineAsrAdapter = VoskOfflineAsrAdapter(appContext)
+    val asrEngineRegistry: AsrEngineRegistry = AsrEngineRegistry(
+        adapters = listOf(
+            WhisperCppMultiEngineAdapter(whisperTranscriptionService),
+            voskAsrAdapter,
+            SherpaOnnxContractAdapter()
+        )
+    )
+    val lidEngine: DefaultLanguageIdentificationEngine = DefaultLanguageIdentificationEngine()
+    val sileroVadEngine: SileroVadEngine = SileroVadEngine(appContext)
+    val translationProviders: List<TranslationProvider>
+    val comparisonService: MultiEngineComparisonService
     val translationAdapterRouter: TranslationAdapterRouter
 
     init {
         indicTrans2Engine = OnnxIndicTrans2Engine(modelManager = translationModelManager)
         englishAccentDetector = OnnxEnglishAccentDetector(modelManager = accentModelManager)
+        val keyLookup: (TranslationProviderId) -> String? = { pid -> providerConfigRepository.keyStore.getApiKey(pid) }
+        translationProviders = listOf(
+            IndicTrans2ProviderAdapter(indicTrans2Engine),
+            OpenAiCompatibleLlmProvider(TranslationProviderId.QWEN, keyLookup),
+            OpenAiCompatibleLlmProvider(TranslationProviderId.DEEPSEEK, keyLookup),
+            OpenAiCompatibleLlmProvider(TranslationProviderId.GLM, keyLookup),
+            GoogleTranslateApiProvider(keyLookup),
+            MicrosoftTranslatorApiProvider(keyLookup)
+        )
+        comparisonService = MultiEngineComparisonService(providers = translationProviders)
         translationAdapterRouter = TranslationAdapterRouter(
             adapters = listOf(
                 IndicTrans2OnnxAdapter(indicTrans2Engine),

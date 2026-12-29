@@ -2,7 +2,7 @@ name: Android CI — Build, Test & Release
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, feat/multi-engine-integration ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -14,8 +14,8 @@ env:
   WHISPER_TAG: v1.9.6
   NDK_VERSION: 27.2.12479018
   CMAKE_VERSION: 3.22.1
-  APK_NAME: nova-dub-v0.3.4-phase3d-debug.apk
-  RELEASE_TAG: v0.3.4-phase3d
+  APK_NAME: nova-dub-v0.4.0-multi-engine-debug.apk
+  RELEASE_TAG: v0.4.0-multi-engine
 
 jobs:
   build-and-test:
@@ -67,10 +67,28 @@ jobs:
       - name: Prepare versioned APK
         run: cp app/build/outputs/apk/debug/app-debug.apk "${APK_NAME}"
 
+      - name: Verify APK native libraries & ABI compatibility (Whisper, ONNX Runtime, Vosk)
+        run: |
+          echo "=== Packaged .so libraries ==="
+          unzip -l "${APK_NAME}" | grep '\.so$' | sort
+          echo "=== Per-ABI counts ==="
+          for lib in libnova_whisper.so libonnxruntime.so libvosk.so libjnidispatch.so; do
+            echo -n "${lib}: "
+            unzip -l "${APK_NAME}" | grep -c "/${lib}$" || true
+          done
+          # Ensure no unexpected duplicate libonnxruntime.so per ABI (arm64-v8a/armeabi-v7a/x86_64)
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            cnt=$(unzip -l "${APK_NAME}" | grep -c "lib/${abi}/libonnxruntime.so$" || true)
+            if [ "${cnt}" -ne 1 ]; then
+              echo "ERROR: Expected exactly 1 libonnxruntime.so for ${abi}, got ${cnt}"
+              exit 1
+            fi
+          done
+
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: nova-dub-phase3d-debug-apk
+          name: nova-dub-multi-engine-debug-apk
           path: ${{ env.APK_NAME }}
           retention-days: 30
 

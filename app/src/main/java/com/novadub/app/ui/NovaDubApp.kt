@@ -64,13 +64,19 @@ import com.novadub.app.ui.screens.TranscriptEditorScreen
 import com.novadub.app.ui.screens.VideoImportScreen
 import com.novadub.app.ui.screens.VideoPreviewScreen
 import com.novadub.app.ui.screens.VoiceStudioScreen
+import com.novadub.app.state.MultiEngineController
+import com.novadub.app.ui.screens.MultiEngineSettingsSection
+import com.novadub.app.ui.screens.TranslationComparisonDialog
 import com.novadub.core.designsystem.components.ErrorBanner
 import com.novadub.core.designsystem.components.LoadingOverlay
 import com.novadub.core.designsystem.components.PillBadge
 import com.novadub.core.designsystem.theme.NovaDubTheme
 
 @Composable
-fun NovaDubApp(viewModel: StudioViewModel) {
+fun NovaDubApp(
+    viewModel: StudioViewModel,
+    multiEngineController: MultiEngineController? = null
+) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = StudioDestination.fromRoute(backStackEntry?.destination?.route)
@@ -319,6 +325,17 @@ fun NovaDubApp(viewModel: StudioViewModel) {
                                 onApplyAsrCorrection = viewModel::applyApprovedAsrCorrection,
                                 onDismissAsrSuggestion = viewModel::dismissAsrSuggestion,
                                 onRevertAsrCorrection = viewModel::revertAsrCorrection,
+                                onCompareSegment = if (multiEngineController != null) {
+                                    { seg ->
+                                        multiEngineController.compareSegment(
+                                            target = seg,
+                                            allSegments = transcript,
+                                            glossary = glossary,
+                                            characterMemory = characterMemory,
+                                            style = localizationStyle
+                                        )
+                                    }
+                                } else null,
                                 onOpenModelManager = { navigateTo(StudioDestination.MODEL_MANAGER) },
                                 onAddOrUpdateSegment = viewModel::addOrUpdateSegment,
                                 onDeleteSegment = viewModel::deleteSegment,
@@ -398,11 +415,70 @@ fun NovaDubApp(viewModel: StudioViewModel) {
                                 isWideLayout = useSideRail,
                                 onUpdateSettings = viewModel::updateSettings,
                                 onClearCache = viewModel::clearTemporaryCache,
-                                onResetSettings = viewModel::resetSettings
+                                onResetSettings = viewModel::resetSettings,
+                                multiEngineContent = if (multiEngineController != null) {
+                                    {
+                                        val selectedAsr by multiEngineController.selectedAsrEngine.collectAsState()
+                                        val routingMode by multiEngineController.routingMode.collectAsState()
+                                        val manualProvider by multiEngineController.manualProvider.collectAsState()
+                                        val configs by multiEngineController.providerConfigs.collectAsState()
+                                        val health by multiEngineController.healthResults.collectAsState()
+                                        val rec by multiEngineController.recommendation.collectAsState()
+                                        val sileroOk by multiEngineController.sileroInstalled.collectAsState()
+                                        val voskIds by multiEngineController.downloadedVoskIds.collectAsState()
+                                        MultiEngineSettingsSection(
+                                            selectedAsrEngine = selectedAsr,
+                                            routingMode = routingMode,
+                                            manualProvider = manualProvider,
+                                            providerConfigs = configs,
+                                            healthResults = health,
+                                            recommendation = rec,
+                                            sileroVadInstalled = sileroOk,
+                                            downloadedVoskIds = voskIds,
+                                            onSelectAsrEngine = multiEngineController::selectAsrEngine,
+                                            onSelectRoutingMode = multiEngineController::selectRoutingMode,
+                                            onSelectManualProvider = multiEngineController::selectManualProvider,
+                                            onSaveProviderConfig = multiEngineController::saveProviderConfig,
+                                            onClearProviderKey = multiEngineController::clearProviderKey,
+                                            onTestProvider = multiEngineController::testProvider,
+                                            onImportSileroOnnx = multiEngineController::importSileroOnnx,
+                                            onDeleteSileroOnnx = multiEngineController::deleteSileroOnnx,
+                                            onDownloadVoskModel = multiEngineController::downloadVoskModel,
+                                            onDeleteVoskModel = multiEngineController::deleteVoskModel
+                                        )
+                                    }
+                                } else null
                             )
                         }
                     }
                 }
+            }
+        }
+
+        if (multiEngineController != null) {
+            val compTarget by multiEngineController.comparisonTarget.collectAsState()
+            val compEntries by multiEngineController.comparisonEntries.collectAsState()
+            val compRunning by multiEngineController.isComparing.collectAsState()
+            val targetSeg = compTarget
+            if (targetSeg != null) {
+                TranslationComparisonDialog(
+                    segment = targetSeg,
+                    entries = compEntries,
+                    isRunning = compRunning,
+                    onApproveTranslation = { approvedText ->
+                        viewModel.addOrUpdateSegment(
+                            existingId = targetSeg.id,
+                            startMs = targetSeg.startMs,
+                            endMs = targetSeg.endMs,
+                            speakerLabel = targetSeg.speakerLabel,
+                            sourceText = targetSeg.sourceText,
+                            targetText = approvedText,
+                            notes = targetSeg.notes
+                        )
+                        multiEngineController.dismissComparison()
+                    },
+                    onDismiss = multiEngineController::dismissComparison
+                )
             }
         }
 

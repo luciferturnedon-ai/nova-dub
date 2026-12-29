@@ -27,6 +27,9 @@ media3 = "1.4.1"
 # Local ONNX inference runtime (Phase 3A IndicTrans2 foundation — MIT License)
 onnxRuntime = "1.20.0"
 
+# Offline Kaldi ASR (Vosk Android — Apache-2.0; no libonnxruntime.so collision)
+voskAndroid = "0.3.75"
+
 # Async
 coroutines = "1.9.0"
 
@@ -72,6 +75,9 @@ androidx-media3-common = { group = "androidx.media3", name = "media3-common", ve
 
 # ONNX Runtime Android
 onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxRuntime" }
+
+# Vosk Android offline ASR (Apache-2.0)
+vosk-android = { group = "com.alphacephei", name = "vosk-android", version.ref = "voskAndroid" }
 
 # Unit testing
 junit = { group = "junit", name = "junit", version.ref = "junit" }

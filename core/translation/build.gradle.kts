@@ -28,6 +28,7 @@ dependencies {
     api(project(":core:data"))
     api(libs.androidx.work.runtime.ktx)
     implementation(libs.onnxruntime.android)
+    implementation(libs.vosk.android)
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
 

@@ -1,0 +1,20 @@
+{
+  "benchmarkId": "novadub-en-te-cinematic-v1",
+  "version": "1.0.0",
+  "sourceLanguage": "en",
+  "targetLanguage": "te-IN",
+  "humanReferenceStatus": "pending_native_review",
+  "notes": "Fixed English-to-Telugu evaluation fixture covering 10 categories. Telugu reference fields are intentionally blank until supplied/approved by native Telugu reviewers — NEVER fabricated.",
+  "items": [
+    { "id": "conv-01", "category": "everyday_conversation", "speaker": "Asha", "accent": "en-IN", "english": "Are you free this evening? Let's catch up over tea.", "humanTeluguReference": "" },
+    { "id": "movie-01", "category": "movie_dialogue", "speaker": "Arjun", "accent": "en-US", "english": "If we miss that train, we lose everything we fought for.", "humanTeluguReference": "" },
+    { "id": "idiom-01", "category": "idioms", "speaker": "Kiran", "accent": "en-GB", "english": "Don't beat around the bush — just tell me the truth.", "humanTeluguReference": "" },
+    { "id": "sarcasm-01", "category": "sarcasm", "speaker": "Maya", "accent": "en-US", "english": "Oh great, another flat tire in the middle of nowhere. Just my luck!", "humanTeluguReference": "" },
+    { "id": "romance-01", "category": "romantic", "speaker": "Vikram", "accent": "en-IN", "english": "I don't need a reason to stay; being with you is enough.", "humanTeluguReference": "" },
+    { "id": "emotion-01", "category": "emotional", "speaker": "Lakshmi", "accent": "en-GB", "english": "Please don't leave without saying goodbye this time.", "humanTeluguReference": "" },
+    { "id": "action-01", "category": "action", "speaker": "Dev", "accent": "en-AU", "english": "Keep your head down and move! Go, go, go!", "humanTeluguReference": "" },
+    { "id": "comedy-01", "category": "comedy", "speaker": "Ravi", "accent": "en-CA", "english": "I told you I could cook! Wait… why is the smoke alarm cheering?", "humanTeluguReference": "" },
+    { "id": "multi-01", "category": "multi_character", "speaker": "Priya", "accent": "en-IN", "english": "Did you prepone the wedding meeting without asking Dad?", "humanTeluguReference": "" },
+    { "id": "accent-01", "category": "regional_accent", "speaker": "Liam", "accent": "en-AU", "english": "I'll drop by this arvo after we stop at the servo for petrol.", "humanTeluguReference": "" }
+  ]
+}
