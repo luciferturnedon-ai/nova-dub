@@ -127,11 +127,11 @@ class MultiEngineIntegrationTest {
         )
 
         var capturedPrompt = ""
-        val mockOffline = FakeTranslationProvider(TranslationProviderId.INDICTRANS2_OFFLINE, isOffline = true, configured = true) { req ->
+        val mockOffline = FakeTranslationProvider(TranslationProviderId.INDICTRANS2_OFFLINE, supportsOffline = true, configured = true) { req ->
             capturedPrompt = ContextualPromptBuilder.buildUserPrompt(req)
             StudioResult.Success(ProviderTranslationResponse(TranslationProviderId.INDICTRANS2_OFFLINE, "అర్జున్, నన్ను ఒంటరిగా వదిలేయకు.", 120L, "it2"))
         }
-        val unconfiguredCloud = FakeTranslationProvider(TranslationProviderId.DEEPSEEK, isOffline = false, configured = false) {
+        val unconfiguredCloud = FakeTranslationProvider(TranslationProviderId.DEEPSEEK, supportsOffline = false, configured = false) {
             StudioResult.Error("Should never be invoked")
         }
 
