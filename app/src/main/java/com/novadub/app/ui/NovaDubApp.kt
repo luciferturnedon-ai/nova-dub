@@ -83,6 +83,11 @@ fun NovaDubApp(viewModel: StudioViewModel) {
     val extractionState by viewModel.extractionState.collectAsState()
     val transcriptionState by viewModel.transcriptionState.collectAsState()
     val translationState by viewModel.translationState.collectAsState()
+    val localizationStyle by viewModel.localizationStyle.collectAsState()
+    val contextAwareEnabled by viewModel.contextAwareEnabled.collectAsState()
+    val glossary by viewModel.activeGlossary.collectAsState()
+    val characterMemory by viewModel.activeCharacterMemory.collectAsState()
+    val asrSuggestions by viewModel.asrSuggestions.collectAsState()
     val whisperModels by viewModel.whisperModels.collectAsState()
     val translationModels by viewModel.translationModels.collectAsState()
     val voiceAssignments by viewModel.activeVoiceAssignments.collectAsState()
@@ -445,7 +450,7 @@ private fun StudioNavigationRail(
                 Spacer(modifier = Modifier.height(6.dp))
                 Box(modifier = Modifier.padding(horizontal = 8.dp)) {
                     PillBadge(
-                        label = "Phase 3B · Local",
+                        label = "Phase 3C · Local",
                         background = NovaDubTheme.colors.statusGreenDim,
                         foreground = NovaDubTheme.colors.statusGreen
                     )

@@ -92,10 +92,18 @@ data class TranscriptSegment(
     val notes: String = "",
     val updatedAtEpochMs: Long,
     val translationStatus: TranslationStatus = if (targetText.isNotBlank()) TranslationStatus.MANUAL else TranslationStatus.PENDING,
-    val translationError: String? = null
+    val translationError: String? = null,
+    val localizationStyle: LocalizationStyle = LocalizationStyle.CINEMATIC,
+    val localizationQuality: LocalizationQualityLevel? = null,
+    val qualityIssuesSummary: String? = null,
+    val originalAsrText: String? = null,
+    val asrCorrectedText: String? = null
 ) {
     val durationMs: Long
         get() = (endMs - startMs).coerceAtLeast(0L)
+
+    val hasAppliedAsrCorrection: Boolean
+        get() = originalAsrText != null && asrCorrectedText != null
 }
 
 /**

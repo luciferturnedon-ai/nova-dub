@@ -9,19 +9,23 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.novadub.core.data.repository.RoomProjectRepository
 import com.novadub.core.database.NovaDubDatabase
+import com.novadub.core.model.LocalizationStyle
 import com.novadub.core.model.TranslationBatchMode
+import com.novadub.core.model.TranslationLanguagePair
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 
 /**
- * Background WorkManager worker translating a project's transcript segments into Telugu
- * using the modular [TranslationEngine] foundation.
+ * Background WorkManager worker running Phase 3C context-aware cinematic localization
+ * (with Phase 3B direct IndicTrans2 ONNX fallback when `KEY_CONTEXT_AWARE = false`).
  *
- * - Uses ExistingWorkPolicy.KEEP to prevent duplicate concurrent translation jobs.
+ * Guarantees:
+ * - ExistingWorkPolicy.KEEP prevents duplicate concurrent translation jobs.
  * - Strictly independent from Whisper transcription.
- * - Updates ONLY translation columns in Room (`targetText`, `translationStatus`, `translationError`).
- * - Releases ONNX Runtime native sessions in `finally` to prevent low-memory crashes.
+ * - Never alters segment ID, timestamps, speakerLabel, sourceText, orderIndex, or isDeleted.
+ * - Preserves manual (`MANUAL`) translations unless FORCE_ALL is explicitly selected.
+ * - Releases ONNX Runtime native sessions in `finally`.
  */
 class TranslationWorker(
     appContext: Context,
@@ -34,19 +38,35 @@ class TranslationWorker(
         val modeName = inputData.getString(KEY_BATCH_MODE) ?: TranslationBatchMode.PENDING_AND_FAILED.name
         val mode = runCatching { TranslationBatchMode.valueOf(modeName) }
             .getOrDefault(TranslationBatchMode.PENDING_AND_FAILED)
+        val styleName = inputData.getString(KEY_LOCALIZATION_STYLE) ?: LocalizationStyle.CINEMATIC.name
+        val style = runCatching { LocalizationStyle.valueOf(styleName) }
+            .getOrDefault(LocalizationStyle.CINEMATIC)
+        val contextAware = inputData.getBoolean(KEY_CONTEXT_AWARE, true)
+        val sourceCode = inputData.getString(KEY_SOURCE_LANG) ?: TranslationLanguagePair.INDIC_ENGLISH_LATN
+        val targetCode = inputData.getString(KEY_TARGET_LANG) ?: TranslationLanguagePair.INDIC_TELUGU_TELU
 
         val db = NovaDubDatabase.create(applicationContext)
         val repository = RoomProjectRepository(
             projectDao = db.projectDao(),
             transcriptDao = db.transcriptDao(),
-            voiceAssignmentDao = db.voiceAssignmentDao()
+            voiceAssignmentDao = db.voiceAssignmentDao(),
+            glossaryDao = db.glossaryDao(),
+            characterMemoryDao = db.characterMemoryDao()
         )
         val modelManager = IndicTrans2ModelManager(applicationContext)
-        val engine: TranslationEngine = OnnxIndicTrans2Engine(modelManager)
+        val indicEngine = OnnxIndicTrans2Engine(modelManager)
+        val router = TranslationAdapterRouter(
+            adapters = listOf(
+                IndicTrans2OnnxAdapter(indicEngine),
+                NllbOfflineAdapter(),
+                OptionalCloudProviderAdapter()
+            )
+        )
+        val localizer = CinematicLocalizationEngine(router)
 
         val cancelHook = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
             if (cause is CancellationException) {
-                engine.requestCancel()
+                localizer.cancelAll(sourceCode, targetCode)
             }
         }
 
@@ -56,15 +76,23 @@ class TranslationWorker(
                 return Result.failure(workDataOf(KEY_ERROR to "No active transcript segments to translate."))
             }
 
-            if (!engine.isModelAvailable()) {
+            val adapter = router.findAdapter(sourceCode, targetCode, requireInstalled = false)
+                ?: return Result.failure(
+                    workDataOf(KEY_ERROR to "Unsupported language pair: $sourceCode → $targetCode.")
+                )
+            if (!adapter.getModelInfo().isOffline) {
+                return Result.failure(
+                    workDataOf(KEY_ERROR to "Cloud translation is opt-in only and disabled in local worker mode.")
+                )
+            }
+            if (!adapter.isModelInstalled()) {
                 return Result.failure(
                     workDataOf(
-                        KEY_ERROR to "IndicTrans2 200M INT8 ONNX model is not downloaded yet. Open Model Manager to download (~317 MB)."
+                        KEY_ERROR to "Model for ${adapter.getModelInfo().displayName} is not installed yet. Open Model Manager (~317 MB)."
                     )
                 )
             }
-
-            if (!engine.isTokenizerReady) {
+            if (!indicEngine.isTokenizerReady && adapter is IndicTrans2OnnxAdapter) {
                 return Result.failure(
                     workDataOf(
                         KEY_ERROR to "IndicTrans2 tokenizer files (tokenizer_src.json / dict.TGT.json) are missing or incomplete. Re-verify the bundle in Model Manager."
@@ -72,11 +100,20 @@ class TranslationWorker(
                 )
             }
 
+            val glossary = if (contextAware) repository.getGlossary(projectId) else emptyList()
+            val characterMemory = if (contextAware) repository.getCharacterMemory(projectId) else emptyList()
+
             val batchStart = System.currentTimeMillis()
-            val summary = TranslationBatchMapper.translateBatch(
+            val summary = localizer.localizeBatch(
                 allSegments = activeSegments,
-                engine = engine,
-                mode = mode,
+                style = style,
+                sourceCode = sourceCode,
+                targetCode = targetCode,
+                glossary = glossary,
+                characterMemory = characterMemory,
+                contextAwareEnabled = contextAware,
+                forceAll = mode == TranslationBatchMode.FORCE_ALL,
+                retryFailedOnly = mode == TranslationBatchMode.RETRY_FAILED_ONLY,
                 onProgress = { completed, total, message ->
                     val pct = if (total > 0) ((completed * 100) / total).coerceIn(0, 100) else 0
                     setProgressAsync(
@@ -88,21 +125,26 @@ class TranslationWorker(
                         )
                     )
                 },
-                onSegmentUpdated = { updated ->
-                    repository.updateSegmentTranslation(
+                onSegmentLocalized = { updated, report ->
+                    repository.updateSegmentLocalization(
                         segmentId = updated.id,
                         targetText = updated.targetText,
                         status = updated.translationStatus,
-                        errorMessage = updated.translationError
+                        errorMessage = updated.translationError,
+                        style = updated.localizationStyle,
+                        quality = report?.level ?: updated.localizationQuality,
+                        qualityIssuesSummary = report?.issues?.joinToString("; ")?.ifBlank { null }
+                            ?: updated.qualityIssuesSummary
                     )
                 }
             )
             val elapsedMs = (System.currentTimeMillis() - batchStart).coerceAtLeast(0L)
             val avgMs = if (summary.translatedCount > 0) elapsedMs / summary.translatedCount else 0L
+            val modeLabel = if (contextAware) "${style.displayName} · Context" else "Direct Phase 3B"
             val summaryMsg = if (summary.translatedCount > 0) {
-                "Translated ${summary.translatedCount}, skipped ${summary.skippedCount}, failed ${summary.failedCount} (${avgMs} ms/seg avg)."
+                "[$modeLabel] Translated ${summary.translatedCount}, skipped ${summary.skippedCount}, failed ${summary.failedCount} (${avgMs} ms/seg avg)."
             } else {
-                "Translated ${summary.translatedCount}, skipped ${summary.skippedCount}, failed ${summary.failedCount}."
+                "[$modeLabel] Translated ${summary.translatedCount}, skipped ${summary.skippedCount}, failed ${summary.failedCount}."
             }
 
             Result.success(
@@ -114,19 +156,24 @@ class TranslationWorker(
                 )
             )
         } catch (_: CancellationException) {
-            engine.requestCancel()
+            localizer.cancelAll(sourceCode, targetCode)
             Result.failure(workDataOf(KEY_ERROR to "Translation cancelled. Already-saved segments were preserved."))
         } catch (ex: Exception) {
             Result.failure(workDataOf(KEY_ERROR to (ex.message ?: "Translation failed.")))
         } finally {
             cancelHook?.dispose()
-            engine.release()
+            localizer.clearCache()
+            router.releaseAll()
         }
     }
 
     companion object {
         const val KEY_PROJECT_ID = "project_id"
         const val KEY_BATCH_MODE = "batch_mode"
+        const val KEY_LOCALIZATION_STYLE = "localization_style"
+        const val KEY_CONTEXT_AWARE = "context_aware"
+        const val KEY_SOURCE_LANG = "source_lang"
+        const val KEY_TARGET_LANG = "target_lang"
         const val KEY_PROGRESS_PCT = "progress_pct"
         const val KEY_COMPLETED_COUNT = "completed_count"
         const val KEY_TOTAL_COUNT = "total_count"
@@ -141,13 +188,21 @@ class TranslationWorker(
         fun enqueue(
             context: Context,
             projectId: String,
-            mode: TranslationBatchMode = TranslationBatchMode.PENDING_AND_FAILED
+            mode: TranslationBatchMode = TranslationBatchMode.PENDING_AND_FAILED,
+            style: LocalizationStyle = LocalizationStyle.CINEMATIC,
+            contextAware: Boolean = true,
+            sourceCode: String = TranslationLanguagePair.INDIC_ENGLISH_LATN,
+            targetCode: String = TranslationLanguagePair.INDIC_TELUGU_TELU
         ) {
             val request = OneTimeWorkRequestBuilder<TranslationWorker>()
                 .setInputData(
                     workDataOf(
                         KEY_PROJECT_ID to projectId,
-                        KEY_BATCH_MODE to mode.name
+                        KEY_BATCH_MODE to mode.name,
+                        KEY_LOCALIZATION_STYLE to style.name,
+                        KEY_CONTEXT_AWARE to contextAware,
+                        KEY_SOURCE_LANG to sourceCode,
+                        KEY_TARGET_LANG to targetCode
                     )
                 )
                 .addTag("translation")

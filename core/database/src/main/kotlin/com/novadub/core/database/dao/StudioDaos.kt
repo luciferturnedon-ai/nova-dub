@@ -5,6 +5,8 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import com.novadub.core.database.entity.CharacterMemoryEntity
+import com.novadub.core.database.entity.GlossaryEntryEntity
 import com.novadub.core.database.entity.TranscriptSegmentEntity
 import com.novadub.core.database.entity.VoiceAssignmentEntity
 import kotlinx.coroutines.flow.Flow
@@ -49,6 +51,70 @@ interface TranscriptDao {
     ): Int
 
     /**
+     * Updates ONLY localization output and quality metadata in place (Phase 3C).
+     * Never alters segment ID, timestamps, speakerLabel, sourceText, orderIndex, or isDeleted.
+     */
+    @Query(
+        """
+        UPDATE transcript_segments
+        SET targetText = :targetText,
+            translationStatus = :translationStatus,
+            translationError = :translationError,
+            localizationStyle = :localizationStyle,
+            localizationQuality = :localizationQuality,
+            qualityIssuesSummary = :qualityIssuesSummary,
+            updatedAtEpochMs = :updatedAtEpochMs
+        WHERE id = :segmentId
+        """
+    )
+    suspend fun updateSegmentLocalization(
+        segmentId: String,
+        targetText: String,
+        translationStatus: String,
+        translationError: String?,
+        localizationStyle: String,
+        localizationQuality: String?,
+        qualityIssuesSummary: String?,
+        updatedAtEpochMs: Long
+    ): Int
+
+    /**
+     * Applies a user-approved ASR correction while preserving the untouched original Whisper text.
+     */
+    @Query(
+        """
+        UPDATE transcript_segments
+        SET originalAsrText = COALESCE(originalAsrText, sourceText),
+            asrCorrectedText = :correctedText,
+            sourceText = :correctedText,
+            updatedAtEpochMs = :updatedAtEpochMs
+        WHERE id = :segmentId
+        """
+    )
+    suspend fun applyApprovedAsrCorrection(
+        segmentId: String,
+        correctedText: String,
+        updatedAtEpochMs: Long
+    ): Int
+
+    /**
+     * Reverts a previously approved ASR correction back to the untouched original Whisper text.
+     */
+    @Query(
+        """
+        UPDATE transcript_segments
+        SET sourceText = originalAsrText,
+            asrCorrectedText = NULL,
+            updatedAtEpochMs = :updatedAtEpochMs
+        WHERE id = :segmentId AND originalAsrText IS NOT NULL
+        """
+    )
+    suspend fun revertAsrCorrection(
+        segmentId: String,
+        updatedAtEpochMs: Long
+    ): Int
+
+    /**
      * Soft-deletes a segment in place so all original metadata (ID, timestamps, speaker, text, orderIndex)
      * survives app restarts and can be restored without risking duplicate IDs.
      */
@@ -89,4 +155,34 @@ interface VoiceAssignmentDao {
 
     @Query("DELETE FROM voice_assignments WHERE id = :assignmentId")
     suspend fun deleteAssignmentById(assignmentId: String)
+}
+
+@Dao
+interface GlossaryDao {
+    @Query("SELECT * FROM glossary_entries WHERE projectId = :projectId ORDER BY category ASC, sourceTerm ASC")
+    fun observeGlossary(projectId: String): Flow<List<GlossaryEntryEntity>>
+
+    @Query("SELECT * FROM glossary_entries WHERE projectId = :projectId ORDER BY category ASC, sourceTerm ASC")
+    suspend fun getGlossary(projectId: String): List<GlossaryEntryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertEntry(entity: GlossaryEntryEntity)
+
+    @Query("DELETE FROM glossary_entries WHERE id = :entryId")
+    suspend fun deleteEntryById(entryId: String)
+}
+
+@Dao
+interface CharacterMemoryDao {
+    @Query("SELECT * FROM character_memory WHERE projectId = :projectId ORDER BY characterName ASC, speakerId ASC")
+    fun observeCharacterMemory(projectId: String): Flow<List<CharacterMemoryEntity>>
+
+    @Query("SELECT * FROM character_memory WHERE projectId = :projectId ORDER BY characterName ASC, speakerId ASC")
+    suspend fun getCharacterMemory(projectId: String): List<CharacterMemoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMemory(entity: CharacterMemoryEntity)
+
+    @Query("DELETE FROM character_memory WHERE id = :memoryId")
+    suspend fun deleteMemoryById(memoryId: String)
 }

@@ -22,22 +22,32 @@ import com.novadub.core.model.AppSettings
 import com.novadub.core.model.ContentType
 import com.novadub.core.model.DubProject
 import com.novadub.core.model.ExportResolution
+import com.novadub.core.model.AsrCorrectionSuggestion
+import com.novadub.core.model.CharacterMemoryEntry
 import com.novadub.core.model.ExportSettings
 import com.novadub.core.model.ExtractedAudioAsset
+import com.novadub.core.model.GlossaryCategory
+import com.novadub.core.model.GlossaryEntry
+import com.novadub.core.model.GlossaryJsonExporter
 import com.novadub.core.model.LanguageRegister
+import com.novadub.core.model.LocalizationStyle
 import com.novadub.core.model.ProcessingMode
 import com.novadub.core.model.SourceLanguage
 import com.novadub.core.model.SrtFormatter
 import com.novadub.core.model.StudioResult
+import com.novadub.core.model.SupportedModelAdapterInfo
 import com.novadub.core.model.TranscriptJsonExporter
 import com.novadub.core.model.TranscriptSegment
 import com.novadub.core.model.TranslationBatchMode
+import com.novadub.core.model.TranslationLanguagePair
 import com.novadub.core.model.TranslationModelStatus
 import com.novadub.core.model.TranslationStatus
 import com.novadub.core.model.VideoAsset
 import com.novadub.core.model.VoiceAssignment
 import com.novadub.core.model.WhisperModelStatus
+import com.novadub.core.translation.AsrCorrectionAssistant
 import com.novadub.core.translation.IndicTrans2ModelManager
+import com.novadub.core.translation.TranslationAdapterRouter
 import com.novadub.core.translation.TranslationWorker
 import com.novadub.core.whisper.TranscriptionWorker
 import com.novadub.core.whisper.WhisperModelManager
@@ -105,7 +115,8 @@ class StudioViewModel(
     val whisperModelManager: WhisperModelManager,
     val translationModelManager: IndicTrans2ModelManager,
     val playerController: StudioPlayerController,
-    val pipelineRegistry: PipelineRegistry
+    val pipelineRegistry: PipelineRegistry,
+    val translationAdapterRouter: TranslationAdapterRouter? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(StudioUiState())
@@ -119,6 +130,14 @@ class StudioViewModel(
 
     private val _translationState = MutableStateFlow(TranslationUiState())
     val translationState: StateFlow<TranslationUiState> = _translationState.asStateFlow()
+
+    private val _localizationStyle = MutableStateFlow(LocalizationStyle.CINEMATIC)
+    val localizationStyle: StateFlow<LocalizationStyle> = _localizationStyle.asStateFlow()
+
+    private val _contextAwareEnabled = MutableStateFlow(true)
+    val contextAwareEnabled: StateFlow<Boolean> = _contextAwareEnabled.asStateFlow()
+
+    private val _dismissedAsrIds = MutableStateFlow<Set<String>>(emptySet())
 
     val whisperModels: StateFlow<List<WhisperModelStatus>> = whisperModelManager.modelStatuses
     val translationModels: StateFlow<List<TranslationModelStatus>> = translationModelManager.modelStatuses
@@ -161,6 +180,34 @@ class StudioViewModel(
             if (id == null) flowOf(emptyList()) else projectRepository.observeVoiceAssignments(id)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val activeGlossary: StateFlow<List<GlossaryEntry>> = activeProjectIdFlow
+        .flatMapLatest { id ->
+            if (id == null) flowOf(emptyList()) else projectRepository.observeGlossary(id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val activeCharacterMemory: StateFlow<List<CharacterMemoryEntry>> = activeProjectIdFlow
+        .flatMapLatest { id ->
+            if (id == null) flowOf(emptyList()) else projectRepository.observeCharacterMemory(id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val asrSuggestions: StateFlow<List<AsrCorrectionSuggestion>> = kotlinx.coroutines.flow.combine(
+        activeTranscript,
+        _dismissedAsrIds
+    ) { segments, dismissed ->
+        AsrCorrectionAssistant.analyze(segments, dismissed)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun adapterInfos(): List<SupportedModelAdapterInfo> =
+        translationAdapterRouter?.listAdapterInfos().orEmpty()
+
+    fun adapterCapabilitySummary(
+        sourceCode: String = TranslationLanguagePair.INDIC_ENGLISH_LATN,
+        targetCode: String = TranslationLanguagePair.INDIC_TELUGU_TELU
+    ): String = translationAdapterRouter?.capabilitySummary(sourceCode, targetCode)
+        ?: "IndicTrans2 200M INT8 · Offline"
 
     init {
         whisperModelManager.refresh()
@@ -1144,7 +1191,8 @@ class StudioViewModel(
                 whisperModelManager = container.whisperModelManager,
                 translationModelManager = container.translationModelManager,
                 playerController = container.playerController,
-                pipelineRegistry = container.pipelineRegistry
+                pipelineRegistry = container.pipelineRegistry,
+                translationAdapterRouter = container.translationAdapterRouter
             ) as T
         }
     }

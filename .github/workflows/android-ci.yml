@@ -14,8 +14,8 @@ env:
   WHISPER_TAG: v1.9.6
   NDK_VERSION: 27.2.12479018
   CMAKE_VERSION: 3.22.1
-  APK_NAME: nova-dub-v0.3.1-phase3b-debug.apk
-  RELEASE_TAG: v0.3.1-phase3b
+  APK_NAME: nova-dub-v0.3.2-phase3c-debug.apk
+  RELEASE_TAG: v0.3.2-phase3c
 
 jobs:
   build-and-test:
@@ -70,7 +70,7 @@ jobs:
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: nova-dub-phase3b-debug-apk
+          name: nova-dub-phase3c-debug-apk
           path: ${{ env.APK_NAME }}
           retention-days: 30
 
@@ -83,7 +83,7 @@ jobs:
             gh release upload "${RELEASE_TAG}" "${APK_NAME}" --clobber
           else
             gh release create "${RELEASE_TAG}" "${APK_NAME}" \
-              --title "NOVA DUB ${RELEASE_TAG} (Real Offline IndicTrans2 Telugu Translation)" \
-              --notes "Phase 3B Android tablet debug APK implementing real offline English -> Telugu (eng_Latn -> tel_Telu) translation using AI4Bharat IndicTrans2 Distilled 200M INT8 ONNX Runtime Android (encoder + decoder + 18-layer KV-cache decoder_with_past), zero-dependency pure-Kotlin HuggingFace BPE tokenizer (tokenizer_src.json + dict.TGT.json), IndicTransToolkit-compatible preprocessing & Telugu post-processing, 15/15 SHA-256 verified bundle manifest (~317 MB outside APK), and full preservation of Phase 2 Whisper.cpp, delete/restore, and SRT/JSON export. TTS & lip-sync remain deferred to Phase 4." \
+              --title "NOVA DUB ${RELEASE_TAG} (Context-Aware Cinematic Localization Engine)" \
+              --notes "Phase 3C Android tablet debug APK upgrading Phase 3B IndicTrans2 200M INT8 offline Telugu translation with ContextEngine (bounded dialogue windows, continuation & speaker tracking), CinematicLocalizationEngine (7 styles, CINEMATIC default, glossary masking, CharacterMemory address consistency, spoken-Telugu polish, structural quality review, LRU cache), Room v4 lossless MIGRATION_3_4 (glossary_entries, character_memory, ASR history), TranslationModelAdapter multilingual routing (IndicTrans2 active, NLLB-200 CC-BY-NC-4.0 planned, optional cloud opt-in only), non-destructive ASR Correction Assistant with one-tap revert, and Transcript Editor UI upgrades. All Phase 2/3B features preserved; Phase 4 TTS/lip-sync not started." \
               --prerelease
           fi

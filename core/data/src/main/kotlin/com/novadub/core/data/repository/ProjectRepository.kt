@@ -1,10 +1,14 @@
 package com.novadub.core.data.repository
 
+import com.novadub.core.model.CharacterMemoryEntry
 import com.novadub.core.model.ContentType
 import com.novadub.core.model.DubProject
 import com.novadub.core.model.ExportResolution
 import com.novadub.core.model.ExportSettings
+import com.novadub.core.model.GlossaryEntry
 import com.novadub.core.model.LanguageRegister
+import com.novadub.core.model.LocalizationQualityLevel
+import com.novadub.core.model.LocalizationStyle
 import com.novadub.core.model.ProcessingMode
 import com.novadub.core.model.ProjectStatus
 import com.novadub.core.model.SourceLanguage
@@ -32,6 +36,8 @@ interface ProjectRepository {
     fun observeTranscriptSegments(projectId: String): Flow<List<TranscriptSegment>>
     fun observeDeletedTranscriptSegments(projectId: String): Flow<List<TranscriptSegment>>
     fun observeVoiceAssignments(projectId: String): Flow<List<VoiceAssignment>>
+    fun observeGlossary(projectId: String): Flow<List<GlossaryEntry>>
+    fun observeCharacterMemory(projectId: String): Flow<List<CharacterMemoryEntry>>
 
     suspend fun getProject(projectId: String): DubProject?
     suspend fun createProject(params: CreateProjectParams): StudioResult<DubProject>
@@ -75,10 +81,29 @@ interface ProjectRepository {
         status: com.novadub.core.model.TranslationStatus,
         errorMessage: String? = null
     ): StudioResult<Unit>
+    suspend fun updateSegmentLocalization(
+        segmentId: String,
+        targetText: String,
+        status: com.novadub.core.model.TranslationStatus,
+        errorMessage: String? = null,
+        style: LocalizationStyle = LocalizationStyle.CINEMATIC,
+        quality: LocalizationQualityLevel? = null,
+        qualityIssuesSummary: String? = null
+    ): StudioResult<Unit>
+    suspend fun applyApprovedAsrCorrection(segmentId: String, correctedText: String): StudioResult<Unit>
+    suspend fun revertAsrCorrection(segmentId: String): StudioResult<Unit>
     suspend fun deleteTranscriptSegment(segmentId: String): StudioResult<Unit>
     suspend fun restoreTranscriptSegment(segmentId: String): StudioResult<TranscriptSegment>
 
     // Character Voice Assignment CRUD
     suspend fun upsertVoiceAssignment(assignment: VoiceAssignment): StudioResult<Unit>
     suspend fun deleteVoiceAssignment(assignmentId: String): StudioResult<Unit>
+
+    // Phase 3C Project Glossary & Character Memory CRUD
+    suspend fun getGlossary(projectId: String): List<GlossaryEntry>
+    suspend fun upsertGlossaryEntry(entry: GlossaryEntry): StudioResult<Unit>
+    suspend fun deleteGlossaryEntry(entryId: String): StudioResult<Unit>
+    suspend fun getCharacterMemory(projectId: String): List<CharacterMemoryEntry>
+    suspend fun upsertCharacterMemory(entry: CharacterMemoryEntry): StudioResult<Unit>
+    suspend fun deleteCharacterMemory(memoryId: String): StudioResult<Unit>
 }

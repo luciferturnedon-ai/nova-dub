@@ -32,7 +32,12 @@ data class TranscriptSegmentEntity(
     @ColumnInfo(defaultValue = "0") val isDeleted: Boolean = false,
     val deletedAtEpochMs: Long? = null,
     @ColumnInfo(defaultValue = "'PENDING'") val translationStatus: String = "PENDING",
-    val translationError: String? = null
+    val translationError: String? = null,
+    @ColumnInfo(defaultValue = "'CINEMATIC'") val localizationStyle: String = "CINEMATIC",
+    val localizationQuality: String? = null,
+    val qualityIssuesSummary: String? = null,
+    val originalAsrText: String? = null,
+    val asrCorrectedText: String? = null
 )
 
 @Entity(
@@ -58,4 +63,52 @@ data class VoiceAssignmentEntity(
     val gainDb: Float,
     val isLocked: Boolean,
     val notes: String
+)
+
+@Entity(
+    tableName = "glossary_entries",
+    foreignKeys = [
+        ForeignKey(
+            entity = ProjectEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["projectId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("projectId"), Index(value = ["projectId", "sourceTerm"], unique = true)]
+)
+data class GlossaryEntryEntity(
+    @PrimaryKey val id: String,
+    val projectId: String,
+    val sourceTerm: String,
+    val targetTerm: String,
+    val category: String,
+    val notes: String,
+    val isUserApproved: Boolean,
+    val updatedAtEpochMs: Long
+)
+
+@Entity(
+    tableName = "character_memory",
+    foreignKeys = [
+        ForeignKey(
+            entity = ProjectEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["projectId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("projectId"), Index(value = ["projectId", "speakerId"], unique = true)]
+)
+data class CharacterMemoryEntity(
+    @PrimaryKey val id: String,
+    val projectId: String,
+    val speakerId: String,
+    val characterName: String,
+    val relationshipNote: String,
+    val preferredAddressForm: String,
+    val speechPreference: String,
+    val approvedTerminology: String,
+    val notes: String,
+    val updatedAtEpochMs: Long
 )

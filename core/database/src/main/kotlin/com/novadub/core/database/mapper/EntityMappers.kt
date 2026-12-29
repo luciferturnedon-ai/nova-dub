@@ -1,8 +1,11 @@
 package com.novadub.core.database.mapper
 
+import com.novadub.core.database.entity.CharacterMemoryEntity
+import com.novadub.core.database.entity.GlossaryEntryEntity
 import com.novadub.core.database.entity.ProjectEntity
 import com.novadub.core.database.entity.TranscriptSegmentEntity
 import com.novadub.core.database.entity.VoiceAssignmentEntity
+import com.novadub.core.model.CharacterMemoryEntry
 import com.novadub.core.model.ContentType
 import com.novadub.core.model.DubProject
 import com.novadub.core.model.ExportAudioCodec
@@ -10,7 +13,11 @@ import com.novadub.core.model.ExportContainer
 import com.novadub.core.model.ExportResolution
 import com.novadub.core.model.ExportSettings
 import com.novadub.core.model.ExportVideoCodec
+import com.novadub.core.model.GlossaryCategory
+import com.novadub.core.model.GlossaryEntry
 import com.novadub.core.model.LanguageRegister
+import com.novadub.core.model.LocalizationQualityLevel
+import com.novadub.core.model.LocalizationStyle
 import com.novadub.core.model.ProcessingMode
 import com.novadub.core.model.ProjectStatus
 import com.novadub.core.model.SourceLanguage
@@ -131,7 +138,12 @@ fun TranscriptSegmentEntity.toDomain(): TranscriptSegment = TranscriptSegment(
         if (targetText.isNotBlank()) com.novadub.core.model.TranslationStatus.MANUAL
         else com.novadub.core.model.TranslationStatus.PENDING
     ),
-    translationError = translationError
+    translationError = translationError,
+    localizationStyle = enumValueOrDefault(localizationStyle, LocalizationStyle.CINEMATIC),
+    localizationQuality = localizationQuality?.let { runCatching { LocalizationQualityLevel.valueOf(it) }.getOrNull() },
+    qualityIssuesSummary = qualityIssuesSummary,
+    originalAsrText = originalAsrText,
+    asrCorrectedText = asrCorrectedText
 )
 
 fun TranscriptSegment.toEntity(): TranscriptSegmentEntity = TranscriptSegmentEntity(
@@ -146,7 +158,12 @@ fun TranscriptSegment.toEntity(): TranscriptSegmentEntity = TranscriptSegmentEnt
     notes = notes,
     updatedAtEpochMs = updatedAtEpochMs,
     translationStatus = translationStatus.name,
-    translationError = translationError
+    translationError = translationError,
+    localizationStyle = localizationStyle.name,
+    localizationQuality = localizationQuality?.name,
+    qualityIssuesSummary = qualityIssuesSummary,
+    originalAsrText = originalAsrText,
+    asrCorrectedText = asrCorrectedText
 )
 
 fun VoiceAssignmentEntity.toDomain(): VoiceAssignment = VoiceAssignment(
@@ -173,4 +190,52 @@ fun VoiceAssignment.toEntity(): VoiceAssignmentEntity = VoiceAssignmentEntity(
     gainDb = gainDb,
     isLocked = isLocked,
     notes = notes
+)
+
+fun GlossaryEntryEntity.toDomain(): GlossaryEntry = GlossaryEntry(
+    id = id,
+    projectId = projectId,
+    sourceTerm = sourceTerm,
+    targetTerm = targetTerm,
+    category = enumValueOrDefault(category, GlossaryCategory.CUSTOM),
+    notes = notes,
+    isUserApproved = isUserApproved,
+    updatedAtEpochMs = updatedAtEpochMs
+)
+
+fun GlossaryEntry.toEntity(): GlossaryEntryEntity = GlossaryEntryEntity(
+    id = id,
+    projectId = projectId,
+    sourceTerm = sourceTerm,
+    targetTerm = targetTerm,
+    category = category.name,
+    notes = notes,
+    isUserApproved = isUserApproved,
+    updatedAtEpochMs = updatedAtEpochMs
+)
+
+fun CharacterMemoryEntity.toDomain(): CharacterMemoryEntry = CharacterMemoryEntry(
+    id = id,
+    projectId = projectId,
+    speakerId = speakerId,
+    characterName = characterName,
+    relationshipNote = relationshipNote,
+    preferredAddressForm = preferredAddressForm,
+    speechPreference = speechPreference,
+    approvedTerminology = approvedTerminology,
+    notes = notes,
+    updatedAtEpochMs = updatedAtEpochMs
+)
+
+fun CharacterMemoryEntry.toEntity(): CharacterMemoryEntity = CharacterMemoryEntity(
+    id = id,
+    projectId = projectId,
+    speakerId = speakerId,
+    characterName = characterName,
+    relationshipNote = relationshipNote,
+    preferredAddressForm = preferredAddressForm,
+    speechPreference = speechPreference,
+    approvedTerminology = approvedTerminology,
+    notes = notes,
+    updatedAtEpochMs = updatedAtEpochMs
 )

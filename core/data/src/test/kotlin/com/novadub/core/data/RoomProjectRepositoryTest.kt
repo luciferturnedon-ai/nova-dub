@@ -2,15 +2,25 @@ package com.novadub.core.data
 
 import com.novadub.core.data.repository.CreateProjectParams
 import com.novadub.core.data.repository.RoomProjectRepository
+import com.novadub.core.database.dao.CharacterMemoryDao
+import com.novadub.core.database.dao.GlossaryDao
 import com.novadub.core.database.dao.ProjectDao
 import com.novadub.core.database.dao.TranscriptDao
 import com.novadub.core.database.dao.VoiceAssignmentDao
+import com.novadub.core.database.entity.CharacterMemoryEntity
+import com.novadub.core.database.entity.GlossaryEntryEntity
 import com.novadub.core.database.entity.ProjectEntity
 import com.novadub.core.database.entity.TranscriptSegmentEntity
 import com.novadub.core.database.entity.VoiceAssignmentEntity
+import com.novadub.core.model.CharacterMemoryEntry
 import com.novadub.core.model.ContentType
 import com.novadub.core.model.ExportResolution
+import com.novadub.core.model.GlossaryCategory
+import com.novadub.core.model.GlossaryEntry
+import com.novadub.core.model.GlossaryJsonExporter
 import com.novadub.core.model.LanguageRegister
+import com.novadub.core.model.LocalizationQualityLevel
+import com.novadub.core.model.LocalizationStyle
 import com.novadub.core.model.ProcessingMode
 import com.novadub.core.model.ProjectStatus
 import com.novadub.core.model.SourceLanguage
@@ -38,6 +48,8 @@ class RoomProjectRepositoryTest {
     private lateinit var projectDao: FakeProjectDao
     private lateinit var transcriptDao: FakeTranscriptDao
     private lateinit var voiceDao: FakeVoiceDao
+    private lateinit var glossaryDao: FakeGlossaryDao
+    private lateinit var characterMemoryDao: FakeCharacterMemoryDao
     private lateinit var repository: RoomProjectRepository
     private var fakeClock = 1_700_000_000_000L
 
@@ -46,10 +58,14 @@ class RoomProjectRepositoryTest {
         projectDao = FakeProjectDao()
         transcriptDao = FakeTranscriptDao()
         voiceDao = FakeVoiceDao()
+        glossaryDao = FakeGlossaryDao()
+        characterMemoryDao = FakeCharacterMemoryDao()
         repository = RoomProjectRepository(
             projectDao = projectDao,
             transcriptDao = transcriptDao,
             voiceAssignmentDao = voiceDao,
+            glossaryDao = glossaryDao,
+            characterMemoryDao = characterMemoryDao,
             clock = { fakeClock++ }
         )
     }
@@ -274,6 +290,78 @@ class RoomProjectRepositoryTest {
         assertEquals(0, reopenedAfterRestore.getDeletedTranscriptSegments(created.id).size)
     }
 
+    @Test
+    fun phase3c_glossaryCharacterMemoryLocalizationAndAsrRevert_persistAndExportCleanly() = runTest {
+        val created = (repository.createProject(CreateProjectParams(title = "Cinema Cut")) as StudioResult.Success).data
+        val seg = TranscriptSegment("c1", created.id, 0, 1_500L, 5_000L, "Hero", "One must rest for the occasion.", "", "[Scene: Hall]", fakeClock)
+        assertTrue(repository.upsertTranscriptSegment(seg) is StudioResult.Success)
+
+        // Glossary CRUD & export
+        val entry = GlossaryEntry("g1", created.id, "Arjun", "అర్జున్ గారు", GlossaryCategory.CHARACTER_NAME, "Lead", true, fakeClock)
+        assertTrue(repository.upsertGlossaryEntry(entry) is StudioResult.Success)
+        assertEquals(1, repository.getGlossary(created.id).size)
+        val glossaryJson = GlossaryJsonExporter.format(created, repository.getGlossary(created.id))
+        assertTrue(glossaryJson.contains("\"entryCount\": 1"))
+        assertTrue(glossaryJson.contains("అర్జున్ గారు"))
+
+        // Character memory CRUD
+        val mem = CharacterMemoryEntry("m1", created.id, "Hero", "Arjun", "Mentor", "నువ్వు", "Crisp cinematic", "", "", fakeClock)
+        assertTrue(repository.upsertCharacterMemory(mem) is StudioResult.Success)
+        assertEquals("నువ్వు", repository.getCharacterMemory(created.id).single().preferredAddressForm)
+
+        // Targeted localization update preserves ID, timestamps, speaker, sourceText, orderIndex
+        assertTrue(
+            repository.updateSegmentLocalization(
+                segmentId = "c1",
+                targetText = "సందర్భానికి తగ్గట్టు రెడీ అవ్వాలి.",
+                status = TranslationStatus.TRANSLATED,
+                errorMessage = null,
+                style = LocalizationStyle.CINEMATIC,
+                quality = LocalizationQualityLevel.GOOD,
+                qualityIssuesSummary = null
+            ) is StudioResult.Success
+        )
+        val localized = repository.getTranscriptSegments(created.id).single()
+        assertEquals(1_500L, localized.startMs)
+        assertEquals(5_000L, localized.endMs)
+        assertEquals("Hero", localized.speakerLabel)
+        assertEquals("One must rest for the occasion.", localized.sourceText)
+        assertEquals(LocalizationStyle.CINEMATIC, localized.localizationStyle)
+        assertEquals(LocalizationQualityLevel.GOOD, localized.localizationQuality)
+
+        // Non-destructive ASR apply & revert preserves original Whisper text
+        assertTrue(repository.applyApprovedAsrCorrection("c1", "One must dress for the occasion.") is StudioResult.Success)
+        val corrected = repository.getTranscriptSegments(created.id).single()
+        assertEquals("One must dress for the occasion.", corrected.sourceText)
+        assertEquals("One must rest for the occasion.", corrected.originalAsrText)
+        assertTrue(corrected.hasAppliedAsrCorrection)
+
+        // Duplicate project copies glossary and character memory
+        val copy = (repository.duplicateProject(created.id) as StudioResult.Success).data
+        assertEquals(1, repository.getGlossary(copy.id).size)
+        assertEquals(1, repository.getCharacterMemory(copy.id).size)
+
+        // Revert ASR restores untouched original Whisper line
+        assertTrue(repository.revertAsrCorrection("c1") is StudioResult.Success)
+        val reverted = repository.getTranscriptSegments(created.id).single()
+        assertEquals("One must rest for the occasion.", reverted.sourceText)
+        assertNull(reverted.asrCorrectedText)
+
+        // SRT & JSON exports reflect localized dialogue & exact segment count
+        val srt = com.novadub.core.model.SrtFormatter.format(listOf(reverted), useTeluguTarget = true)
+        assertTrue(srt.contains("సందర్భానికి తగ్గట్టు రెడీ అవ్వాలి."))
+        val json = com.novadub.core.model.TranscriptJsonExporter.format(created, listOf(reverted))
+        assertTrue(json.contains("\"segmentCount\": 1"))
+        assertTrue(json.contains("\"localizationStyle\": \"CINEMATIC\""))
+        assertTrue(json.contains("\"localizationQuality\": \"GOOD\""))
+
+        // Delete glossary & character memory cleanly
+        assertTrue(repository.deleteGlossaryEntry("g1") is StudioResult.Success)
+        assertTrue(repository.deleteCharacterMemory("m1") is StudioResult.Success)
+        assertTrue(repository.getGlossary(created.id).isEmpty())
+        assertTrue(repository.getCharacterMemory(created.id).isEmpty())
+    }
+
     // Minimal in-memory Room DAO fakes for fast deterministic JVM tests.
     private class FakeProjectDao : ProjectDao {
         private val store = MutableStateFlow<Map<String, ProjectEntity>>(emptyMap())
@@ -366,6 +454,55 @@ class RoomProjectRepositoryTest {
             ))
             return 1
         }
+        override suspend fun updateSegmentLocalization(
+            segmentId: String,
+            targetText: String,
+            translationStatus: String,
+            translationError: String?,
+            localizationStyle: String,
+            localizationQuality: String?,
+            qualityIssuesSummary: String?,
+            updatedAtEpochMs: Long
+        ): Int {
+            val current = store.value[segmentId] ?: return 0
+            store.value = store.value + (segmentId to current.copy(
+                targetText = targetText,
+                translationStatus = translationStatus,
+                translationError = translationError,
+                localizationStyle = localizationStyle,
+                localizationQuality = localizationQuality,
+                qualityIssuesSummary = qualityIssuesSummary,
+                updatedAtEpochMs = updatedAtEpochMs
+            ))
+            return 1
+        }
+        override suspend fun applyApprovedAsrCorrection(
+            segmentId: String,
+            correctedText: String,
+            updatedAtEpochMs: Long
+        ): Int {
+            val current = store.value[segmentId] ?: return 0
+            store.value = store.value + (segmentId to current.copy(
+                originalAsrText = current.originalAsrText ?: current.sourceText,
+                asrCorrectedText = correctedText,
+                sourceText = correctedText,
+                updatedAtEpochMs = updatedAtEpochMs
+            ))
+            return 1
+        }
+        override suspend fun revertAsrCorrection(
+            segmentId: String,
+            updatedAtEpochMs: Long
+        ): Int {
+            val current = store.value[segmentId] ?: return 0
+            val orig = current.originalAsrText ?: return 0
+            store.value = store.value + (segmentId to current.copy(
+                sourceText = orig,
+                asrCorrectedText = null,
+                updatedAtEpochMs = updatedAtEpochMs
+            ))
+            return 1
+        }
         override suspend fun softDeleteSegment(segmentId: String, deletedAtEpochMs: Long): Int {
             val current = store.value[segmentId] ?: return 0
             if (current.isDeleted) return 0
@@ -391,5 +528,25 @@ class RoomProjectRepositoryTest {
             store.value.values.filter { it.projectId == projectId }
         override suspend fun upsertAssignment(entity: VoiceAssignmentEntity) { store.value = store.value + (entity.id to entity) }
         override suspend fun deleteAssignmentById(assignmentId: String) { store.value = store.value - assignmentId }
+    }
+
+    private class FakeGlossaryDao : GlossaryDao {
+        private val store = MutableStateFlow<Map<String, GlossaryEntryEntity>>(emptyMap())
+        override fun observeGlossary(projectId: String): Flow<List<GlossaryEntryEntity>> =
+            store.map { m -> m.values.filter { it.projectId == projectId } }
+        override suspend fun getGlossary(projectId: String): List<GlossaryEntryEntity> =
+            store.value.values.filter { it.projectId == projectId }
+        override suspend fun upsertEntry(entity: GlossaryEntryEntity) { store.value = store.value + (entity.id to entity) }
+        override suspend fun deleteEntryById(entryId: String) { store.value = store.value - entryId }
+    }
+
+    private class FakeCharacterMemoryDao : CharacterMemoryDao {
+        private val store = MutableStateFlow<Map<String, CharacterMemoryEntity>>(emptyMap())
+        override fun observeCharacterMemory(projectId: String): Flow<List<CharacterMemoryEntity>> =
+            store.map { m -> m.values.filter { it.projectId == projectId } }
+        override suspend fun getCharacterMemory(projectId: String): List<CharacterMemoryEntity> =
+            store.value.values.filter { it.projectId == projectId }
+        override suspend fun upsertMemory(entity: CharacterMemoryEntity) { store.value = store.value + (entity.id to entity) }
+        override suspend fun deleteMemoryById(memoryId: String) { store.value = store.value - memoryId }
     }
 }

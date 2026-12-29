@@ -1,13 +1,19 @@
 package com.novadub.core.data.repository
 
+import com.novadub.core.database.dao.CharacterMemoryDao
+import com.novadub.core.database.dao.GlossaryDao
 import com.novadub.core.database.dao.ProjectDao
 import com.novadub.core.database.dao.TranscriptDao
 import com.novadub.core.database.dao.VoiceAssignmentDao
 import com.novadub.core.database.mapper.toDomain
 import com.novadub.core.database.mapper.toEntity
+import com.novadub.core.model.CharacterMemoryEntry
 import com.novadub.core.model.DubProject
 import com.novadub.core.model.ExportSettings
+import com.novadub.core.model.GlossaryEntry
 import com.novadub.core.model.LanguageRegister
+import com.novadub.core.model.LocalizationQualityLevel
+import com.novadub.core.model.LocalizationStyle
 import com.novadub.core.model.ProcessingMode
 import com.novadub.core.model.ProjectStatus
 import com.novadub.core.model.SourceLanguage
@@ -17,6 +23,7 @@ import com.novadub.core.model.TranscriptSegment
 import com.novadub.core.model.VideoAsset
 import com.novadub.core.model.VoiceAssignment
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 
@@ -24,6 +31,8 @@ class RoomProjectRepository(
     private val projectDao: ProjectDao,
     private val transcriptDao: TranscriptDao,
     private val voiceAssignmentDao: VoiceAssignmentDao,
+    private val glossaryDao: GlossaryDao? = null,
+    private val characterMemoryDao: CharacterMemoryDao? = null,
     private val clock: () -> Long = System::currentTimeMillis
 ) : ProjectRepository {
 
@@ -41,6 +50,12 @@ class RoomProjectRepository(
 
     override fun observeVoiceAssignments(projectId: String): Flow<List<VoiceAssignment>> =
         voiceAssignmentDao.observeAssignments(projectId).map { list -> list.map { it.toDomain() } }
+
+    override fun observeGlossary(projectId: String): Flow<List<GlossaryEntry>> =
+        glossaryDao?.observeGlossary(projectId)?.map { list -> list.map { it.toDomain() } } ?: flowOf(emptyList())
+
+    override fun observeCharacterMemory(projectId: String): Flow<List<CharacterMemoryEntry>> =
+        characterMemoryDao?.observeCharacterMemory(projectId)?.map { list -> list.map { it.toDomain() } } ?: flowOf(emptyList())
 
     override suspend fun getProject(projectId: String): DubProject? =
         projectDao.getProjectById(projectId)?.toDomain()
@@ -151,6 +166,16 @@ class RoomProjectRepository(
         voiceAssignmentDao.getAssignments(projectId).forEach { assign ->
             voiceAssignmentDao.upsertAssignment(
                 assign.copy(id = UUID.randomUUID().toString(), projectId = copy.id)
+            )
+        }
+        glossaryDao?.getGlossary(projectId)?.forEach { entry ->
+            glossaryDao.upsertEntry(
+                entry.copy(id = UUID.randomUUID().toString(), projectId = copy.id, updatedAtEpochMs = now)
+            )
+        }
+        characterMemoryDao?.getCharacterMemory(projectId)?.forEach { mem ->
+            characterMemoryDao.upsertMemory(
+                mem.copy(id = UUID.randomUUID().toString(), projectId = copy.id, updatedAtEpochMs = now)
             )
         }
         StudioResult.Success(copy)
@@ -381,6 +406,53 @@ class RoomProjectRepository(
         StudioResult.Error(ex.message ?: "Failed to restore transcript segment.", StudioErrorCode.DATABASE_ERROR, ex)
     }
 
+    override suspend fun updateSegmentLocalization(
+        segmentId: String,
+        targetText: String,
+        status: com.novadub.core.model.TranslationStatus,
+        errorMessage: String?,
+        style: LocalizationStyle,
+        quality: LocalizationQualityLevel?,
+        qualityIssuesSummary: String?
+    ): StudioResult<Unit> = try {
+        val affected = transcriptDao.updateSegmentLocalization(
+            segmentId = segmentId,
+            targetText = targetText,
+            translationStatus = status.name,
+            translationError = errorMessage,
+            localizationStyle = style.name,
+            localizationQuality = quality?.name,
+            qualityIssuesSummary = qualityIssuesSummary,
+            updatedAtEpochMs = clock()
+        )
+        if (affected > 0) StudioResult.Success(Unit)
+        else StudioResult.Error("Transcript segment not found for localization update.", StudioErrorCode.NOT_FOUND)
+    } catch (ex: Exception) {
+        StudioResult.Error(ex.message ?: "Failed to save localized dialogue.", StudioErrorCode.DATABASE_ERROR, ex)
+    }
+
+    override suspend fun applyApprovedAsrCorrection(segmentId: String, correctedText: String): StudioResult<Unit> {
+        val clean = correctedText.trim()
+        if (clean.isEmpty()) {
+            return StudioResult.Error("Corrected transcription text cannot be empty.", StudioErrorCode.VALIDATION_ERROR)
+        }
+        return try {
+            val affected = transcriptDao.applyApprovedAsrCorrection(segmentId, clean, clock())
+            if (affected > 0) StudioResult.Success(Unit)
+            else StudioResult.Error("Transcript segment not found for ASR correction.", StudioErrorCode.NOT_FOUND)
+        } catch (ex: Exception) {
+            StudioResult.Error(ex.message ?: "Failed to apply ASR correction.", StudioErrorCode.DATABASE_ERROR, ex)
+        }
+    }
+
+    override suspend fun revertAsrCorrection(segmentId: String): StudioResult<Unit> = try {
+        val affected = transcriptDao.revertAsrCorrection(segmentId, clock())
+        if (affected > 0) StudioResult.Success(Unit)
+        else StudioResult.Error("No original ASR text stored to revert.", StudioErrorCode.NOT_FOUND)
+    } catch (ex: Exception) {
+        StudioResult.Error(ex.message ?: "Failed to revert ASR correction.", StudioErrorCode.DATABASE_ERROR, ex)
+    }
+
     override suspend fun upsertVoiceAssignment(assignment: VoiceAssignment): StudioResult<Unit> {
         if (assignment.speakerLabel.isBlank()) {
             return StudioResult.Error("Speaker label cannot be empty.", StudioErrorCode.VALIDATION_ERROR)
@@ -405,6 +477,84 @@ class RoomProjectRepository(
         StudioResult.Success(Unit)
     } catch (ex: Exception) {
         StudioResult.Error(ex.message ?: "Failed to remove voice assignment.", StudioErrorCode.DATABASE_ERROR, ex)
+    }
+
+    override suspend fun getGlossary(projectId: String): List<GlossaryEntry> =
+        glossaryDao?.getGlossary(projectId)?.map { it.toDomain() } ?: emptyList()
+
+    override suspend fun upsertGlossaryEntry(entry: GlossaryEntry): StudioResult<Unit> {
+        val cleanSource = entry.sourceTerm.trim()
+        val cleanTarget = entry.targetTerm.trim()
+        if (cleanSource.isEmpty() || cleanTarget.isEmpty()) {
+            return StudioResult.Error("Both source term and approved translation are required.", StudioErrorCode.VALIDATION_ERROR)
+        }
+        val dao = glossaryDao
+            ?: return StudioResult.Error("Glossary storage is not initialized.", StudioErrorCode.DATABASE_ERROR)
+        return try {
+            dao.upsertEntry(
+                entry.copy(
+                    sourceTerm = cleanSource,
+                    targetTerm = cleanTarget,
+                    notes = entry.notes.trim(),
+                    updatedAtEpochMs = clock()
+                ).toEntity()
+            )
+            StudioResult.Success(Unit)
+        } catch (ex: Exception) {
+            StudioResult.Error(ex.message ?: "Failed to save glossary entry.", StudioErrorCode.DATABASE_ERROR, ex)
+        }
+    }
+
+    override suspend fun deleteGlossaryEntry(entryId: String): StudioResult<Unit> {
+        val dao = glossaryDao
+            ?: return StudioResult.Error("Glossary storage is not initialized.", StudioErrorCode.DATABASE_ERROR)
+        return try {
+            dao.deleteEntryById(entryId)
+            StudioResult.Success(Unit)
+        } catch (ex: Exception) {
+            StudioResult.Error(ex.message ?: "Failed to delete glossary entry.", StudioErrorCode.DATABASE_ERROR, ex)
+        }
+    }
+
+    override suspend fun getCharacterMemory(projectId: String): List<CharacterMemoryEntry> =
+        characterMemoryDao?.getCharacterMemory(projectId)?.map { it.toDomain() } ?: emptyList()
+
+    override suspend fun upsertCharacterMemory(entry: CharacterMemoryEntry): StudioResult<Unit> {
+        val cleanSpeaker = entry.speakerId.trim()
+        val cleanName = entry.characterName.trim().ifEmpty { cleanSpeaker }
+        if (cleanSpeaker.isEmpty()) {
+            return StudioResult.Error("Speaker identifier cannot be empty.", StudioErrorCode.VALIDATION_ERROR)
+        }
+        val dao = characterMemoryDao
+            ?: return StudioResult.Error("Character memory storage is not initialized.", StudioErrorCode.DATABASE_ERROR)
+        return try {
+            dao.upsertMemory(
+                entry.copy(
+                    speakerId = cleanSpeaker,
+                    characterName = cleanName,
+                    relationshipNote = entry.relationshipNote.trim(),
+                    preferredAddressForm = entry.preferredAddressForm.trim(),
+                    speechPreference = entry.speechPreference.trim(),
+                    approvedTerminology = entry.approvedTerminology.trim(),
+                    notes = entry.notes.trim(),
+                    updatedAtEpochMs = clock()
+                ).toEntity()
+            )
+            StudioResult.Success(Unit)
+        } catch (ex: Exception) {
+            StudioResult.Error(ex.message ?: "Failed to save character memory.", StudioErrorCode.DATABASE_ERROR, ex)
+        }
+    }
+
+    override suspend fun deleteCharacterMemory(memoryId: String): StudioResult<Unit> {
+        val dao = characterMemoryDao
+            ?: return StudioResult.Error("Character memory storage is not initialized.", StudioErrorCode.DATABASE_ERROR)
+        return try {
+            dao.deleteMemoryById(memoryId)
+            StudioResult.Success(Unit)
+        } catch (ex: Exception) {
+            StudioResult.Error(ex.message ?: "Failed to delete character memory.", StudioErrorCode.DATABASE_ERROR, ex)
+        }
     }
 
     companion object {

@@ -415,7 +415,15 @@ fun ModelManagerScreen(
 
         item {
             Spacer(modifier = Modifier.height(6.dp))
-            SectionHeader(title = "Planned Future Models (${plannedModels.size})")
+            SectionHeader(title = "Planned Multilingual & Future Models (${plannedModels.size})")
+        }
+
+        item {
+            Text(
+                text = "Future multilingual adapter slot: NLLB-200 Distilled 600M (CC-BY-NC-4.0 non-commercial license — verify legal terms & device RAM before downloading). Not downloaded or active in Phase 3C.",
+                style = MaterialTheme.typography.bodySmall,
+                color = NovaDubTheme.colors.textMuted
+            )
         }
 
         items(plannedModels, key = { it.id }) { model ->

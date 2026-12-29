@@ -2,6 +2,7 @@ package com.novadub.app.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,15 +13,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DataObject
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestoreFromTrash
@@ -33,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,7 +60,13 @@ import com.novadub.core.designsystem.components.StudioPrimaryButton
 import com.novadub.core.designsystem.components.StudioScreenHeader
 import com.novadub.core.designsystem.components.StudioSecondaryButton
 import com.novadub.core.designsystem.theme.NovaDubTheme
+import com.novadub.core.model.AsrCorrectionSuggestion
+import com.novadub.core.model.CharacterMemoryEntry
 import com.novadub.core.model.DubProject
+import com.novadub.core.model.GlossaryCategory
+import com.novadub.core.model.GlossaryEntry
+import com.novadub.core.model.LocalizationQualityLevel
+import com.novadub.core.model.LocalizationStyle
 import com.novadub.core.model.TranscriptSegment
 import com.novadub.core.model.TranslationBatchMode
 import com.novadub.core.model.TranslationModelStatus
@@ -71,6 +82,12 @@ fun TranscriptEditorScreen(
     extractionState: AudioExtractionUiState,
     transcriptionState: TranscriptionUiState,
     translationState: TranslationUiState,
+    localizationStyle: LocalizationStyle = LocalizationStyle.CINEMATIC,
+    contextAwareEnabled: Boolean = true,
+    glossary: List<GlossaryEntry> = emptyList(),
+    characterMemory: List<CharacterMemoryEntry> = emptyList(),
+    asrSuggestions: List<AsrCorrectionSuggestion> = emptyList(),
+    adapterCapability: String = "IndicTrans2 200M INT8 · Offline",
     whisperModels: List<WhisperModelStatus>,
     translationModels: List<TranslationModelStatus>,
     currentPlaybackPositionMs: Long,
@@ -80,8 +97,18 @@ fun TranscriptEditorScreen(
     onSelectWhisperModel: (String) -> Unit,
     onStartTranscription: () -> Unit,
     onCancelTranscription: () -> Unit,
+    onSelectLocalizationStyle: (LocalizationStyle) -> Unit = {},
+    onToggleContextAware: (Boolean) -> Unit = {},
     onStartTranslation: (TranslationBatchMode) -> Unit,
     onCancelTranslation: () -> Unit,
+    onSaveGlossaryEntry: (String?, String, String, GlossaryCategory, String) -> Unit = { _, _, _, _, _ -> },
+    onDeleteGlossaryEntry: (String) -> Unit = {},
+    onExportGlossaryJson: (android.net.Uri) -> Unit = {},
+    onSaveCharacterMemory: (String?, String, String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onDeleteCharacterMemory: (String) -> Unit = {},
+    onApplyAsrCorrection: (AsrCorrectionSuggestion) -> Unit = {},
+    onDismissAsrSuggestion: (String) -> Unit = {},
+    onRevertAsrCorrection: (String) -> Unit = {},
     onOpenModelManager: () -> Unit,
     onAddOrUpdateSegment: (
         existingId: String?,
@@ -104,6 +131,8 @@ fun TranscriptEditorScreen(
     var editingSegment by remember { mutableStateOf<TranscriptSegment?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var showDeletedPanel by remember { mutableStateOf(false) }
+    var showGlossaryDialog by remember { mutableStateOf(false) }
+    var showCharacterDialog by remember { mutableStateOf(false) }
 
     val srtExporter = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/x-subrip")
@@ -305,14 +334,59 @@ fun TranscriptEditorScreen(
 
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
+                    text = adapterCapability,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NovaDubTheme.colors.accentCyan
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
                     text = if (transModelDownloaded) {
-                        "ONNX INT8 200M bundle verified in app-private storage. Translates English → Telugu 100% offline via encoder + 18-layer KV-cache decoder and pure-Kotlin BPE tokenizer. Manual edits are preserved."
+                        "ONNX INT8 200M verified on disk. Context-aware mode applies Glossary, Character Memory, spoken-Telugu polish, and quality review; toggle OFF for direct Phase 3B fallback."
                     } else {
                         "Download IndicTrans2 Distilled 200M ONNX INT8 (~317 MB, MIT License) in Model Manager. Original English lines, IDs, and timestamps are never modified."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = NovaDubTheme.colors.textSecondary
                 )
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Localization Style (Default: Cinematic)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NovaDubTheme.colors.textMuted
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    LocalizationStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = localizationStyle == style,
+                            onClick = { onSelectLocalizationStyle(style) },
+                            label = { Text(style.displayName) }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Context-Aware Localization", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            if (contextAwareEnabled) "Uses surrounding dialogue, Glossary & Character Memory" else "Direct Phase 3B fallback (no post-polish or context window)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NovaDubTheme.colors.textMuted
+                        )
+                    }
+                    Switch(checked = contextAwareEnabled, onCheckedChange = onToggleContextAware)
+                }
 
                 if (translationState.isRunning) {
                     Spacer(modifier = Modifier.height(8.dp))
@@ -340,7 +414,9 @@ fun TranscriptEditorScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (!transModelDownloaded) {
@@ -369,6 +445,55 @@ fun TranscriptEditorScreen(
                                 icon = Icons.Rounded.Refresh,
                                 onClick = { onStartTranslation(TranslationBatchMode.RETRY_FAILED_ONLY) }
                             )
+                        }
+                    }
+                    StudioSecondaryButton(
+                        text = "Glossary (${glossary.size})",
+                        icon = Icons.Rounded.Book,
+                        enabled = activeProject != null,
+                        onClick = { showGlossaryDialog = true }
+                    )
+                    StudioSecondaryButton(
+                        text = "Characters (${characterMemory.size})",
+                        icon = Icons.Rounded.Person,
+                        enabled = activeProject != null,
+                        onClick = { showCharacterDialog = true }
+                    )
+                }
+            }
+        }
+
+        if (asrSuggestions.isNotEmpty()) {
+            item {
+                StudioCard(borderColor = NovaDubTheme.colors.accentCyan) {
+                    SectionHeader(title = "ASR Correction Suggestions (${asrSuggestions.size})")
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "Review before applying — original Whisper text is preserved for one-tap revert.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NovaDubTheme.colors.textSecondary
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    asrSuggestions.take(5).forEach { sug ->
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                "\"${sug.originalText}\" → \"${sug.suggestedText}\"",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = NovaDubTheme.colors.textPrimary
+                            )
+                            Text(
+                                "${sug.reason} (${sug.confidence.label})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NovaDubTheme.colors.textMuted
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { onApplyAsrCorrection(sug) }) {
+                                    Text("Apply", color = NovaDubTheme.colors.statusGreen)
+                                }
+                                TextButton(onClick = { onDismissAsrSuggestion(sug.id) }) {
+                                    Text("Dismiss", color = NovaDubTheme.colors.textSecondary)
+                                }
+                            }
                         }
                     }
                 }
@@ -478,6 +603,24 @@ fun TranscriptEditorScreen(
                                 background = statusBg,
                                 foreground = statusFg
                             )
+                            segment.localizationQuality?.let { q ->
+                                val (qBg, qFg) = when (q) {
+                                    LocalizationQualityLevel.GOOD, LocalizationQualityLevel.USER_APPROVED ->
+                                        NovaDubTheme.colors.statusGreenDim to NovaDubTheme.colors.statusGreen
+                                    LocalizationQualityLevel.ACCEPTABLE ->
+                                        NovaDubTheme.colors.accentAmberDim to NovaDubTheme.colors.accentAmber
+                                    LocalizationQualityLevel.NEEDS_REVIEW ->
+                                        NovaDubTheme.colors.statusRoseDim to NovaDubTheme.colors.statusRose
+                                }
+                                PillBadge(label = q.label, background = qBg, foreground = qFg)
+                            }
+                            if (segment.targetText.isNotBlank()) {
+                                PillBadge(
+                                    label = segment.localizationStyle.displayName,
+                                    background = NovaDubTheme.colors.surfaceElevated,
+                                    foreground = NovaDubTheme.colors.textMuted
+                                )
+                            }
                         }
                         Row {
                             IconButton(onClick = { onSeekTo(segment.startMs) }) {
@@ -549,6 +692,32 @@ fun TranscriptEditorScreen(
                             color = if (segment.targetText.isBlank()) NovaDubTheme.colors.textMuted else NovaDubTheme.colors.accentAmber
                         )
                     }
+                    if (segment.hasAppliedAsrCorrection) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Original Whisper: \"${segment.originalAsrText}\"",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NovaDubTheme.colors.textMuted,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = { onRevertAsrCorrection(segment.id) }) {
+                                Text("Revert ASR", color = NovaDubTheme.colors.accentAmber)
+                            }
+                        }
+                    }
+                    segment.qualityIssuesSummary?.let { issues ->
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Quality note: $issues",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NovaDubTheme.colors.accentAmber
+                        )
+                    }
                     segment.translationError?.let { terr ->
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
@@ -568,6 +737,26 @@ fun TranscriptEditorScreen(
                 }
             }
         }
+    }
+
+    if (showGlossaryDialog) {
+        GlossaryManagerDialog(
+            projectTitle = activeProject?.title.orEmpty(),
+            entries = glossary,
+            onSave = onSaveGlossaryEntry,
+            onDelete = onDeleteGlossaryEntry,
+            onExportGlossaryJson = onExportGlossaryJson,
+            onDismiss = { showGlossaryDialog = false }
+        )
+    }
+
+    if (showCharacterDialog) {
+        CharacterMemoryDialog(
+            entries = characterMemory,
+            onSave = onSaveCharacterMemory,
+            onDelete = onDeleteCharacterMemory,
+            onDismiss = { showCharacterDialog = false }
+        )
     }
 
     if (showCreateDialog) {
