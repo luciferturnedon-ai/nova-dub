@@ -14,8 +14,8 @@ env:
   WHISPER_TAG: v1.9.6
   NDK_VERSION: 27.2.12479018
   CMAKE_VERSION: 3.22.1
-  APK_NAME: nova-dub-v0.3.3-regional-debug.apk
-  RELEASE_TAG: v0.3.3-regional
+  APK_NAME: nova-dub-v0.3.4-phase3d-debug.apk
+  RELEASE_TAG: v0.3.4-phase3d
 
 jobs:
   build-and-test:
@@ -70,7 +70,7 @@ jobs:
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: nova-dub-regional-debug-apk
+          name: nova-dub-phase3d-debug-apk
           path: ${{ env.APK_NAME }}
           retention-days: 30
 
@@ -83,7 +83,7 @@ jobs:
             gh release upload "${RELEASE_TAG}" "${APK_NAME}" --clobber
           else
             gh release create "${RELEASE_TAG}" "${APK_NAME}" \
-              --title "NOVA DUB ${RELEASE_TAG} (English Regional Accent Support)" \
-              --notes "Android tablet debug APK adding 6 English regional source profiles (en-US, en-GB, en-IN, en-AU, en-CA, and General / Auto Detect) on top of Phase 3C. Uses the single general English Whisper.cpp model (tiny.en / base.en) with optional initial_prompt recognition hints via JNI and non-destructive, reversible regional spelling/vocabulary normalization backed by Phase 3C originalAsrText/asrCorrectedText Room history (one-tap Revert ASR). Includes exact Levenshtein WerCalculator, regional fixture WER tests, Transcript Editor accent selector chips, and preserved IndicTrans2 eng_Latn -> tel_Telu translation routing. All Phase 2/3B/3C functionality preserved; Phase 4 TTS/lip-sync not started." \
+              --title "NOVA DUB ${RELEASE_TAG} (Phase 3D Automatic English Accent Detection)" \
+              --notes "Phase 3D Android tablet debug APK adding offline-first English Accent Detection architecture for US, UK, India, Australia, and Canada: AudioFeatureAnalyzer (512-pt FFT speech/music/noise/silence gate), LogMelFbankExtractor (80-mel SpeechBrain CommonAccent ECAPA-TDNN + Wav2Vec2 normalizer), AccentWavSampler (memory-bounded random-access windowing for long movies), AccentDecisionEngine (configurable High/Medium/Low thresholds, margin check, out-of-set rejection, mixed-accent dialogue detection), OnnxEnglishAccentDetector (uses existing ONNX Runtime Android; honest MODEL_NOT_INSTALLED fallback with real audio metrics when no local .onnx is imported), AccentModelManager (CommonAccent ECAPA-TDNN MIT & Wav2Vec2 Apache-2.0 catalog with bias warning, local SAF .onnx import + SHA-256, WAV-keyed caching), Transcript Editor UI (Auto Accent toggle, detected accent, confidence %, status, top-2 confirm, threshold dialog, manual override), and Model Manager import section. All Phase 2/3B/3C/Regional features preserved." \
               --prerelease
           fi

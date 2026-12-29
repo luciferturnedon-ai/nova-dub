@@ -9,6 +9,9 @@ import com.novadub.core.data.saf.SafVideoImporter
 import com.novadub.core.database.NovaDubDatabase
 import com.novadub.core.media.audio.AudioExtractionService
 import com.novadub.core.media.player.StudioPlayerController
+import com.novadub.core.accent.AccentModelManager
+import com.novadub.core.accent.DefaultEnglishLanguageVerifier
+import com.novadub.core.accent.OnnxEnglishAccentDetector
 import com.novadub.core.translation.IndicTrans2ModelManager
 import com.novadub.core.translation.IndicTrans2OnnxAdapter
 import com.novadub.core.translation.NllbOfflineAdapter
@@ -20,9 +23,9 @@ import com.novadub.core.whisper.WhisperTranscriptionService
 
 /**
  * Lightweight, explicit dependency container.
- * Phase 3C wires the multilingual [TranslationAdapterRouter] (keeping Phase 3B IndicTrans2
- * 200M INT8 ONNX engine intact and runnable offline), Room v4 glossary/character-memory DAOs,
- * and Phase 2 audio extraction + offline whisper.cpp transcription.
+ * Phase 3D adds offline English accent detection ([AccentModelManager], [OnnxEnglishAccentDetector],
+ * [DefaultEnglishLanguageVerifier]) while preserving Phase 3C localization, Phase 3B IndicTrans2
+ * 200M INT8 ONNX engine, Room v4 persistence, and Phase 2 audio extraction + whisper.cpp.
  */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -51,10 +54,20 @@ class AppContainer(context: Context) {
             if (::indicTrans2Engine.isInitialized) indicTrans2Engine.release()
         }
     )
+    lateinit var englishAccentDetector: OnnxEnglishAccentDetector
+        private set
+    val accentModelManager: AccentModelManager = AccentModelManager(
+        context = appContext,
+        onBeforeDelete = {
+            if (::englishAccentDetector.isInitialized) englishAccentDetector.release()
+        }
+    )
+    val englishLanguageVerifier: DefaultEnglishLanguageVerifier = DefaultEnglishLanguageVerifier()
     val translationAdapterRouter: TranslationAdapterRouter
 
     init {
         indicTrans2Engine = OnnxIndicTrans2Engine(modelManager = translationModelManager)
+        englishAccentDetector = OnnxEnglishAccentDetector(modelManager = accentModelManager)
         translationAdapterRouter = TranslationAdapterRouter(
             adapters = listOf(
                 IndicTrans2OnnxAdapter(indicTrans2Engine),

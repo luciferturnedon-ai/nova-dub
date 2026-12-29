@@ -118,7 +118,10 @@ class StudioViewModel(
     val translationModelManager: IndicTrans2ModelManager,
     val playerController: StudioPlayerController,
     val pipelineRegistry: PipelineRegistry,
-    val translationAdapterRouter: TranslationAdapterRouter? = null
+    val translationAdapterRouter: TranslationAdapterRouter? = null,
+    val accentModelManager: AccentModelManager? = null,
+    val englishAccentDetector: OnnxEnglishAccentDetector? = null,
+    val englishLanguageVerifier: DefaultEnglishLanguageVerifier = DefaultEnglishLanguageVerifier()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(StudioUiState())
@@ -132,6 +135,18 @@ class StudioViewModel(
 
     private val _translationState = MutableStateFlow(TranslationUiState())
     val translationState: StateFlow<TranslationUiState> = _translationState.asStateFlow()
+
+    private val _accentDetectionState = MutableStateFlow(AccentDetectionUiState())
+    val accentDetectionState: StateFlow<AccentDetectionUiState> = _accentDetectionState.asStateFlow()
+
+    private val _autoAccentEnabled = MutableStateFlow(accentModelManager?.isAutoDetectEnabled() ?: true)
+    val autoAccentEnabled: StateFlow<Boolean> = _autoAccentEnabled.asStateFlow()
+
+    val accentModels: StateFlow<List<AccentModelStatus>> = accentModelManager?.modelStatuses
+        ?: MutableStateFlow(emptyList())
+
+    val accentConfig: StateFlow<AccentDetectionConfig> = accentModelManager?.config
+        ?: MutableStateFlow(AccentDetectionConfig())
 
     private val _localizationStyle = MutableStateFlow(LocalizationStyle.CINEMATIC)
     val localizationStyle: StateFlow<LocalizationStyle> = _localizationStyle.asStateFlow()
@@ -158,6 +173,7 @@ class StudioViewModel(
     private var translationDownloadJob: Job? = null
     private var transcriptionObserverJob: Job? = null
     private var translationObserverJob: Job? = null
+    private var accentDetectionJob: Job? = null
 
     val activeProject: StateFlow<DubProject?> = activeProjectIdFlow
         .flatMapLatest { id ->
@@ -931,7 +947,6 @@ class StudioViewModel(
             showError("Create or select a project first.")
             return
         }
-        if (project.sourceLanguage == sourceLanguage) return
         viewModelScope.launch {
             when (
                 val result = projectRepository.updateLanguageConfig(
@@ -944,10 +959,198 @@ class StudioViewModel(
             ) {
                 is StudioResult.Success -> {
                     val profile = RegionalEnglishProfiles.forLanguage(sourceLanguage)
+                    val prev = _accentDetectionState.value.result
+                    _accentDetectionState.update {
+                        it.copy(
+                            result = AccentDetectionResult(
+                                status = AccentDetectionStatus.MANUAL_OVERRIDE,
+                                confidenceTier = prev?.confidenceTier ?: AccentConfidenceTier.UNCERTAIN,
+                                detectedAccent = AccentCategory.fromSourceLanguage(sourceLanguage),
+                                recommendedSourceLanguage = sourceLanguage,
+                                confidence = prev?.confidence ?: 0f,
+                                categoryScores = prev?.categoryScores.orEmpty(),
+                                outOfSetProbability = prev?.outOfSetProbability ?: 0f,
+                                topTwoCandidates = prev?.topTwoCandidates.orEmpty(),
+                                audioQuality = prev?.audioQuality,
+                                modelId = prev?.modelId,
+                                isManualOverride = true,
+                                reason = "Manually selected ${sourceLanguage.displayName}. Automatic detection will not override this choice."
+                            )
+                        )
+                    }
                     showStatus("English profile set to ${sourceLanguage.displayName} (${profile.bcp47Code}).")
                 }
                 is StudioResult.Error -> showError(result.message)
             }
+        }
+    }
+
+    // --- Phase 3D: Automatic English Accent Detection ---
+
+    fun setAutoAccentEnabled(enabled: Boolean) {
+        _autoAccentEnabled.value = enabled
+        accentModelManager?.setAutoDetectEnabled(enabled)
+        showStatus(
+            if (enabled) "Automatic English accent detection enabled."
+            else "Manual English accent profile mode enabled."
+        )
+    }
+
+    fun updateAccentConfig(config: AccentDetectionConfig) {
+        accentModelManager?.updateConfig(config)
+        showStatus(
+            "Updated accent thresholds (High ${(config.highConfidenceThreshold * 100).toInt()}% / " +
+                "Med ${(config.mediumConfidenceThreshold * 100).toInt()}%)."
+        )
+    }
+
+    fun detectAccentForActiveProject(forceRefresh: Boolean = false) {
+        val project = activeProject.value ?: run {
+            showError("Create or select a project first.")
+            return
+        }
+        val wavAsset = _extractionState.value.extractedAsset ?: run {
+            showError("Extract 16 kHz mono WAV audio before running accent detection.")
+            return
+        }
+        val detector = englishAccentDetector ?: return
+        if (_accentDetectionState.value.isDetecting) {
+            showStatus("Accent detection is already running.")
+            return
+        }
+
+        val wavFile = File(wavAsset.filePath)
+        val cfg = accentConfig.value
+        val activeModelId = detector.installedModelId()
+
+        if (!forceRefresh && accentModelManager != null) {
+            val cached = accentModelManager.getCachedResult(project.id, wavFile, activeModelId, cfg)
+            if (cached != null) {
+                _accentDetectionState.value = AccentDetectionUiState(result = cached)
+                applyAutoAccentDecisionIfHigh(project, cached)
+                showStatus("Loaded cached accent detection result (${cached.status.label}).")
+                return
+            }
+        }
+
+        accentDetectionJob = viewModelScope.launch {
+            _accentDetectionState.value = AccentDetectionUiState(
+                isDetecting = true,
+                progress = 0.02f,
+                message = "Verifying English language gate…"
+            )
+            try {
+                val transcriptSample = activeTranscript.value.take(10).joinToString(" ") { it.sourceText }
+                val verify = englishLanguageVerifier.verifyEnglish(
+                    wavPath = wavAsset.filePath,
+                    existingTranscriptText = transcriptSample.ifBlank { null },
+                    selectedLanguageHint = project.sourceLanguage.code
+                )
+                val result = detector.detectAccent(
+                    wavPath = wavAsset.filePath,
+                    config = cfg,
+                    englishVerified = verify.isEnglish,
+                    onProgress = { frac, msg ->
+                        _accentDetectionState.update {
+                            it.copy(isDetecting = true, progress = frac, message = msg)
+                        }
+                    }
+                )
+                accentModelManager?.saveCachedResult(project.id, wavFile, activeModelId, cfg, result)
+                _accentDetectionState.value = AccentDetectionUiState(
+                    isDetecting = false,
+                    progress = 1f,
+                    message = result.status.label,
+                    result = result
+                )
+                applyAutoAccentDecisionIfHigh(project, result)
+                showStatus(
+                    if (result.detectedAccent != null) {
+                        "Detected accent: ${result.detectedAccent.displayName} (${result.confidencePercent}%) — ${result.status.label}."
+                    } else {
+                        "Accent check: ${result.status.label}."
+                    }
+                )
+            } catch (_: CancellationException) {
+                _accentDetectionState.update {
+                    it.copy(isDetecting = false, progress = 0f, message = "Accent detection cancelled.")
+                }
+                showStatus("Accent detection cancelled.")
+            }
+        }
+    }
+
+    private fun applyAutoAccentDecisionIfHigh(project: DubProject, result: AccentDetectionResult) {
+        if (result.status == AccentDetectionStatus.AUTO_SELECTED && result.detectedAccent != null) {
+            val target = result.recommendedSourceLanguage
+            if (project.sourceLanguage != target) {
+                viewModelScope.launch {
+                    projectRepository.updateLanguageConfig(
+                        projectId = project.id,
+                        sourceLanguage = target,
+                        languageRegister = project.languageRegister,
+                        pacingTolerancePercent = project.pacingTolerancePercent,
+                        generateSubtitles = project.generateSubtitles
+                    )
+                }
+            }
+        } else if (
+            result.status == AccentDetectionStatus.LOW_CONFIDENCE_FALLBACK ||
+            result.status == AccentDetectionStatus.MIXED_ACCENT_DETECTED ||
+            result.status == AccentDetectionStatus.AUDIO_REJECTED ||
+            result.status == AccentDetectionStatus.MODEL_NOT_INSTALLED
+        ) {
+            if (project.sourceLanguage != SourceLanguage.ENGLISH_AUTO) {
+                viewModelScope.launch {
+                    projectRepository.updateLanguageConfig(
+                        projectId = project.id,
+                        sourceLanguage = SourceLanguage.ENGLISH_AUTO,
+                        languageRegister = project.languageRegister,
+                        pacingTolerancePercent = project.pacingTolerancePercent,
+                        generateSubtitles = project.generateSubtitles
+                    )
+                }
+            }
+        }
+    }
+
+    fun confirmDetectedAccent(category: AccentCategory) {
+        setActiveSourceLanguage(category.sourceLanguage)
+    }
+
+    fun keepAutoDetectAfterDetection() {
+        setActiveSourceLanguage(SourceLanguage.ENGLISH_AUTO)
+    }
+
+    fun cancelAccentDetection() {
+        englishAccentDetector?.cancel()
+        accentDetectionJob?.cancel()
+        accentDetectionJob = null
+    }
+
+    fun importAccentOnnxModel(modelId: String, uri: Uri) {
+        val manager = accentModelManager ?: return
+        viewModelScope.launch {
+            setLoading(true, "Importing offline ONNX accent model…")
+            val res = manager.importLocalOnnxModel(modelId, uri)
+            setLoading(false)
+            when (res) {
+                is StudioResult.Success -> showStatus("Imported ${res.data.spec.name} (SHA-256 verified).")
+                is StudioResult.Error -> showError(res.message)
+            }
+        }
+    }
+
+    fun selectAccentModel(modelId: String) {
+        accentModelManager?.selectModel(modelId)
+        showStatus("Selected accent model: $modelId")
+    }
+
+    fun deleteAccentModel(modelId: String) {
+        val manager = accentModelManager ?: return
+        when (val res = manager.deleteModel(modelId)) {
+            is StudioResult.Success -> showStatus("Deleted accent model $modelId from app-private storage.")
+            is StudioResult.Error -> showError(res.message)
         }
     }
 
@@ -1248,6 +1451,8 @@ class StudioViewModel(
         translationDownloadJob?.cancel()
         transcriptionObserverJob?.cancel()
         translationObserverJob?.cancel()
+        accentDetectionJob?.cancel()
+        englishAccentDetector?.release()
         playerController.pause()
         super.onCleared()
     }
@@ -1268,7 +1473,10 @@ class StudioViewModel(
                 translationModelManager = container.translationModelManager,
                 playerController = container.playerController,
                 pipelineRegistry = container.pipelineRegistry,
-                translationAdapterRouter = container.translationAdapterRouter
+                translationAdapterRouter = container.translationAdapterRouter,
+                accentModelManager = container.accentModelManager,
+                englishAccentDetector = container.englishAccentDetector,
+                englishLanguageVerifier = container.englishLanguageVerifier
             ) as T
         }
     }

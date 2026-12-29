@@ -89,6 +89,10 @@ fun NovaDubApp(viewModel: StudioViewModel) {
     val characterMemory by viewModel.activeCharacterMemory.collectAsState()
     val asrSuggestions by viewModel.asrSuggestions.collectAsState()
     val regionalSuggestions by viewModel.regionalNormalizationSuggestions.collectAsState()
+    val accentDetectionState by viewModel.accentDetectionState.collectAsState()
+    val autoAccentEnabled by viewModel.autoAccentEnabled.collectAsState()
+    val accentConfig by viewModel.accentConfig.collectAsState()
+    val accentModels by viewModel.accentModels.collectAsState()
     val whisperModels by viewModel.whisperModels.collectAsState()
     val translationModels by viewModel.translationModels.collectAsState()
     val voiceAssignments by viewModel.activeVoiceAssignments.collectAsState()
@@ -289,6 +293,9 @@ fun NovaDubApp(viewModel: StudioViewModel) {
                                 extractionState = extractionState,
                                 transcriptionState = transcriptionState,
                                 translationState = translationState,
+                                accentDetectionState = accentDetectionState,
+                                autoAccentEnabled = autoAccentEnabled,
+                                accentConfig = accentConfig,
                                 asrSuggestions = asrSuggestions,
                                 regionalSuggestions = regionalSuggestions,
                                 whisperModels = whisperModels,
@@ -299,6 +306,12 @@ fun NovaDubApp(viewModel: StudioViewModel) {
                                 onCancelExtraction = viewModel::cancelAudioExtraction,
                                 onSelectWhisperModel = viewModel::selectWhisperModel,
                                 onSelectSourceLanguage = viewModel::setActiveSourceLanguage,
+                                onToggleAutoAccent = viewModel::setAutoAccentEnabled,
+                                onDetectAccent = { viewModel.detectAccentForActiveProject(forceRefresh = true) },
+                                onCancelAccentDetection = viewModel::cancelAccentDetection,
+                                onConfirmAccent = viewModel::confirmDetectedAccent,
+                                onKeepAutoDetect = viewModel::keepAutoDetectAfterDetection,
+                                onSaveAccentConfig = viewModel::updateAccentConfig,
                                 onStartTranscription = { viewModel.startTranscriptionForActiveProject(replaceExisting = true) },
                                 onCancelTranscription = viewModel::cancelTranscription,
                                 onStartTranslation = viewModel::startTranslationForActiveProject,
@@ -362,6 +375,7 @@ fun NovaDubApp(viewModel: StudioViewModel) {
                             ModelManagerScreen(
                                 whisperModels = whisperModels,
                                 translationModels = translationModels,
+                                accentModels = accentModels,
                                 isWideLayout = useSideRail,
                                 onDownloadModel = viewModel::downloadWhisperModel,
                                 onCancelDownload = viewModel::cancelModelDownload,
@@ -371,6 +385,9 @@ fun NovaDubApp(viewModel: StudioViewModel) {
                                 onDownloadTranslationModel = viewModel::downloadTranslationModel,
                                 onCancelTranslationDownload = viewModel::cancelTranslationModelDownload,
                                 onDeleteTranslationModel = viewModel::deleteTranslationModel,
+                                onImportAccentOnnx = viewModel::importAccentOnnxModel,
+                                onSelectAccentModel = viewModel::selectAccentModel,
+                                onDeleteAccentModel = viewModel::deleteAccentModel,
                                 onNotifyPlanned = viewModel::notifyPlannedFeature
                             )
                         }

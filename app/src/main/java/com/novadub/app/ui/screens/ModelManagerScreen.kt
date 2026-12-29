@@ -49,6 +49,9 @@ import com.novadub.core.designsystem.components.StudioPrimaryButton
 import com.novadub.core.designsystem.components.StudioScreenHeader
 import com.novadub.core.designsystem.components.StudioSecondaryButton
 import com.novadub.core.designsystem.theme.NovaDubTheme
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.novadub.core.model.AccentModelStatus
 import com.novadub.core.model.TranslationModelStatus
 import com.novadub.core.model.WhisperModelStatus
 import com.novadub.core.model.formatByteSize
@@ -57,6 +60,7 @@ import com.novadub.core.model.formatByteSize
 fun ModelManagerScreen(
     whisperModels: List<WhisperModelStatus>,
     translationModels: List<TranslationModelStatus>,
+    accentModels: List<AccentModelStatus> = emptyList(),
     isWideLayout: Boolean,
     onDownloadModel: (String) -> Unit,
     onCancelDownload: () -> Unit,
@@ -66,8 +70,21 @@ fun ModelManagerScreen(
     onDownloadTranslationModel: (String) -> Unit,
     onCancelTranslationDownload: () -> Unit,
     onDeleteTranslationModel: (String) -> Unit,
+    onImportAccentOnnx: (String, android.net.Uri) -> Unit = { _, _ -> },
+    onSelectAccentModel: (String) -> Unit = {},
+    onDeleteAccentModel: (String) -> Unit = {},
     onNotifyPlanned: (String, String) -> Unit
 ) {
+    var pendingAccentImportModelId by remember { mutableStateOf<String?>(null) }
+    val accentOnnxPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val id = pendingAccentImportModelId
+        pendingAccentImportModelId = null
+        if (uri != null && id != null) {
+            onImportAccentOnnx(id, uri)
+        }
+    }
     val context = LocalContext.current
     val plannedModels = remember {
         PipelineRegistry.plannedModelCatalog().filterNot {
@@ -410,6 +427,31 @@ fun ModelManagerScreen(
                         }
                     }
                 }
+            }
+        }
+
+        if (accentModels.isNotEmpty()) {
+            item {
+                Spacer(modifier = Modifier.height(6.dp))
+                SectionHeader(title = "Offline English Accent Classifiers — Phase 3D (${accentModels.size})")
+            }
+            item {
+                Text(
+                    text = "Optional offline ONNX accent models (MIT / Apache-2.0) analyzed independently of Whisper. Upstream Hugging Face repos publish PyTorch checkpoints; import an exported .onnx file locally below. Never bundled in the APK.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NovaDubTheme.colors.textMuted
+                )
+            }
+            items(accentModels, key = { it.spec.id }) { accentStatus ->
+                AccentModelCard(
+                    status = accentStatus,
+                    onImportLocalOnnx = { id ->
+                        pendingAccentImportModelId = id
+                        accentOnnxPicker.launch(arrayOf("application/octet-stream", "*/*"))
+                    },
+                    onSelect = onSelectAccentModel,
+                    onDelete = onDeleteAccentModel
+                )
             }
         }
 

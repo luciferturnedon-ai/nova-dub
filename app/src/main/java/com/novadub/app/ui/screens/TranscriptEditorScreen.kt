@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.novadub.app.state.AccentDetectionUiState
 import com.novadub.app.state.AudioExtractionUiState
 import com.novadub.app.state.TranscriptionUiState
 import com.novadub.app.state.TranslationUiState
@@ -60,6 +61,8 @@ import com.novadub.core.designsystem.components.StudioPrimaryButton
 import com.novadub.core.designsystem.components.StudioScreenHeader
 import com.novadub.core.designsystem.components.StudioSecondaryButton
 import com.novadub.core.designsystem.theme.NovaDubTheme
+import com.novadub.core.model.AccentCategory
+import com.novadub.core.model.AccentDetectionConfig
 import com.novadub.core.model.AsrCorrectionSuggestion
 import com.novadub.core.model.CharacterMemoryEntry
 import com.novadub.core.model.DubProject
@@ -84,6 +87,9 @@ fun TranscriptEditorScreen(
     extractionState: AudioExtractionUiState,
     transcriptionState: TranscriptionUiState,
     translationState: TranslationUiState,
+    accentDetectionState: AccentDetectionUiState = AccentDetectionUiState(),
+    autoAccentEnabled: Boolean = true,
+    accentConfig: AccentDetectionConfig = AccentDetectionConfig(),
     localizationStyle: LocalizationStyle = LocalizationStyle.CINEMATIC,
     contextAwareEnabled: Boolean = true,
     glossary: List<GlossaryEntry> = emptyList(),
@@ -99,6 +105,12 @@ fun TranscriptEditorScreen(
     onCancelExtraction: () -> Unit,
     onSelectWhisperModel: (String) -> Unit,
     onSelectSourceLanguage: (SourceLanguage) -> Unit = {},
+    onToggleAutoAccent: (Boolean) -> Unit = {},
+    onDetectAccent: () -> Unit = {},
+    onCancelAccentDetection: () -> Unit = {},
+    onConfirmAccent: (AccentCategory) -> Unit = {},
+    onKeepAutoDetect: () -> Unit = {},
+    onSaveAccentConfig: (AccentDetectionConfig) -> Unit = {},
     onStartTranscription: () -> Unit,
     onCancelTranscription: () -> Unit,
     onSelectLocalizationStyle: (LocalizationStyle) -> Unit = {},
@@ -137,6 +149,7 @@ fun TranscriptEditorScreen(
     var showDeletedPanel by remember { mutableStateOf(false) }
     var showGlossaryDialog by remember { mutableStateOf(false) }
     var showCharacterDialog by remember { mutableStateOf(false) }
+    var showAccentThresholdDialog by remember { mutableStateOf(false) }
 
     val srtExporter = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/x-subrip")
@@ -243,13 +256,18 @@ fun TranscriptEditorScreen(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    FilterChip(
+                        selected = autoAccentEnabled,
+                        onClick = { onToggleAutoAccent(!autoAccentEnabled) },
+                        label = { Text(if (autoAccentEnabled) "Auto Accent Detection ✓" else "Auto Accent Detection") }
+                    )
                     RegionalEnglishProfiles.allProfiles().forEach { profile ->
                         FilterChip(
                             selected = activeSourceLanguage == profile.sourceLanguage,
                             onClick = { onSelectSourceLanguage(profile.sourceLanguage) },
                             label = {
                                 Text(
-                                    if (profile.sourceLanguage.isAutoDetect) "Auto Detect"
+                                    if (profile.sourceLanguage.isAutoDetect) "General / Auto"
                                     else "${profile.shortLabel} (${profile.bcp47Code})"
                                 )
                             }
@@ -336,6 +354,19 @@ fun TranscriptEditorScreen(
                     }
                 }
             }
+        }
+
+        item {
+            AccentDetectionStatusCard(
+                uiState = accentDetectionState,
+                autoEnabled = autoAccentEnabled,
+                hasWavReady = hasWavReady,
+                onDetectNow = onDetectAccent,
+                onCancelDetection = onCancelAccentDetection,
+                onConfirmAccent = onConfirmAccent,
+                onKeepAutoDetect = onKeepAutoDetect,
+                onOpenThresholds = { showAccentThresholdDialog = true }
+            )
         }
 
         if (regionalSuggestions.isNotEmpty()) {
@@ -835,6 +866,14 @@ fun TranscriptEditorScreen(
             onSave = onSaveCharacterMemory,
             onDelete = onDeleteCharacterMemory,
             onDismiss = { showCharacterDialog = false }
+        )
+    }
+
+    if (showAccentThresholdDialog) {
+        AccentThresholdDialog(
+            current = accentConfig,
+            onSave = onSaveAccentConfig,
+            onDismiss = { showAccentThresholdDialog = false }
         )
     }
 
