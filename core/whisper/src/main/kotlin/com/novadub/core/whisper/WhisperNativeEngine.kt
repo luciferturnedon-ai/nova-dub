@@ -53,13 +53,19 @@ class WhisperNativeEngine {
         samples: FloatArray,
         numThreads: Int,
         language: String = "en",
+        initialPrompt: String? = null,
         progressListener: NativeProgressListener? = null
     ): ChunkInferenceResult {
         val handle = activeHandle.get()
         if (handle == 0L) {
             return ChunkInferenceResult.Error("Whisper model is not loaded.")
         }
-        val rc = nativeFullTranscribe(handle, numThreads, samples, language, progressListener)
+        val cleanPrompt = initialPrompt?.trim()?.takeIf { it.isNotEmpty() }
+        val rc = if (cleanPrompt == null) {
+            nativeFullTranscribe(handle, numThreads, samples, language, progressListener)
+        } else {
+            nativeFullTranscribeWithPrompt(handle, numThreads, samples, language, cleanPrompt, progressListener)
+        }
         return when (rc) {
             0 -> {
                 val count = nativeGetSegmentCount(handle)
@@ -114,6 +120,14 @@ class WhisperNativeEngine {
         numThreads: Int,
         audioData: FloatArray,
         language: String,
+        progressListener: NativeProgressListener?
+    ): Int
+    private external fun nativeFullTranscribeWithPrompt(
+        handlePtr: Long,
+        numThreads: Int,
+        audioData: FloatArray,
+        language: String,
+        initialPrompt: String,
         progressListener: NativeProgressListener?
     ): Int
     private external fun nativeGetSegmentCount(handlePtr: Long): Int

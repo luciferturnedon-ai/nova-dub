@@ -4,6 +4,7 @@ import com.novadub.core.ai.stt.SpeechRecognitionRequest
 import com.novadub.core.ai.stt.SpeechRecognizer
 import com.novadub.core.media.audio.WavChunkReader
 import com.novadub.core.model.ModuleAvailability
+import com.novadub.core.model.RegionalEnglishProfiles
 import com.novadub.core.model.StudioErrorCode
 import com.novadub.core.model.StudioResult
 import com.novadub.core.model.TranscriptSegment
@@ -39,20 +40,24 @@ class WhisperTranscriptionService(
         nativeEngine.requestAbort()
     }
 
-    override suspend fun transcribe(request: SpeechRecognitionRequest): StudioResult<List<TranscriptSegment>> =
-        transcribeWav(
+    override suspend fun transcribe(request: SpeechRecognitionRequest): StudioResult<List<TranscriptSegment>> {
+        val profile = RegionalEnglishProfiles.forLanguage(request.sourceLanguage)
+        return transcribeWav(
             projectId = request.projectId,
             wavFile = File(request.audioWavPath),
             modelId = request.modelId,
-            languageCode = "en",
+            languageCode = profile.effectiveWhisperLanguage(request.modelId),
+            initialPrompt = profile.effectiveInitialPrompt(),
             onProgress = { _, _, _, _ -> }
         )
+    }
 
     suspend fun transcribeWav(
         projectId: String,
         wavFile: File,
         modelId: String = modelManager.getSelectedModelId(),
         languageCode: String = "en",
+        initialPrompt: String? = null,
         chunkDurationMs: Long = DEFAULT_CHUNK_DURATION_MS,
         overlapMs: Long = DEFAULT_OVERLAP_MS,
         onProgress: (fraction: Float, message: String, currentChunk: Int, totalChunks: Int) -> Unit
@@ -78,6 +83,14 @@ class WhisperTranscriptionService(
                 message = "Whisper model '$modelId' is not downloaded yet. Download it from Model Manager first.",
                 code = StudioErrorCode.NOT_FOUND
             )
+
+        // English-only `.en` GGML models do not support multilingual "auto" detection.
+        val effectiveLanguage = if (modelId.trim().lowercase().endsWith(".en") && languageCode == "auto") {
+            "en"
+        } else {
+            languageCode.ifBlank { "en" }
+        }
+        val cleanPrompt = initialPrompt?.trim()?.takeIf { it.isNotEmpty() }
 
         val numThreads = optimalThreadCount()
         val chunkResults = mutableListOf<Pair<Long, List<NativeWhisperSegment>>>()
@@ -111,7 +124,7 @@ class WhisperTranscriptionService(
 
                 onProgress(
                     chunkBaseFraction.coerceIn(0.03f, 0.99f),
-                    "Transcribing chunk ${chunk.index + 1}/${chunk.totalChunks} ($modelId, $numThreads threads)…",
+                    "Transcribing chunk ${chunk.index + 1}/${chunk.totalChunks} ($modelId, $effectiveLanguage, $numThreads threads)…",
                     chunk.index + 1,
                     chunk.totalChunks
                 )
@@ -119,7 +132,8 @@ class WhisperTranscriptionService(
                 val result = nativeEngine.transcribeChunk(
                     samples = chunk.samples,
                     numThreads = numThreads,
-                    language = languageCode,
+                    language = effectiveLanguage,
+                    initialPrompt = cleanPrompt,
                     progressListener = { pct ->
                         val overall = (chunkBaseFraction + (pct / 100f) * chunkSpan).coerceIn(0.03f, 0.99f)
                         onProgress(

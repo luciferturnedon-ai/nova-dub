@@ -12,8 +12,8 @@ android {
         applicationId = "com.novadub.app"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 6
-        versionName = "0.3.2-phase3c"
+        versionCode = 7
+        versionName = "0.3.3-regional"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

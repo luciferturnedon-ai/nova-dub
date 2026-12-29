@@ -88,6 +88,7 @@ fun NovaDubApp(viewModel: StudioViewModel) {
     val glossary by viewModel.activeGlossary.collectAsState()
     val characterMemory by viewModel.activeCharacterMemory.collectAsState()
     val asrSuggestions by viewModel.asrSuggestions.collectAsState()
+    val regionalSuggestions by viewModel.regionalNormalizationSuggestions.collectAsState()
     val whisperModels by viewModel.whisperModels.collectAsState()
     val translationModels by viewModel.translationModels.collectAsState()
     val voiceAssignments by viewModel.activeVoiceAssignments.collectAsState()
@@ -288,6 +289,8 @@ fun NovaDubApp(viewModel: StudioViewModel) {
                                 extractionState = extractionState,
                                 transcriptionState = transcriptionState,
                                 translationState = translationState,
+                                asrSuggestions = asrSuggestions,
+                                regionalSuggestions = regionalSuggestions,
                                 whisperModels = whisperModels,
                                 translationModels = translationModels,
                                 currentPlaybackPositionMs = playbackState.currentPositionMs,
@@ -295,10 +298,14 @@ fun NovaDubApp(viewModel: StudioViewModel) {
                                 onExtractAudio = viewModel::extractAudioForActiveProject,
                                 onCancelExtraction = viewModel::cancelAudioExtraction,
                                 onSelectWhisperModel = viewModel::selectWhisperModel,
+                                onSelectSourceLanguage = viewModel::setActiveSourceLanguage,
                                 onStartTranscription = { viewModel.startTranscriptionForActiveProject(replaceExisting = true) },
                                 onCancelTranscription = viewModel::cancelTranscription,
                                 onStartTranslation = viewModel::startTranslationForActiveProject,
                                 onCancelTranslation = viewModel::cancelTranslation,
+                                onApplyAsrCorrection = viewModel::applyApprovedAsrCorrection,
+                                onDismissAsrSuggestion = viewModel::dismissAsrSuggestion,
+                                onRevertAsrCorrection = viewModel::revertAsrCorrection,
                                 onOpenModelManager = { navigateTo(StudioDestination.MODEL_MANAGER) },
                                 onAddOrUpdateSegment = viewModel::addOrUpdateSegment,
                                 onDeleteSegment = viewModel::deleteSegment,

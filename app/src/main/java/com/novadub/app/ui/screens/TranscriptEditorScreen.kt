@@ -67,6 +67,8 @@ import com.novadub.core.model.GlossaryCategory
 import com.novadub.core.model.GlossaryEntry
 import com.novadub.core.model.LocalizationQualityLevel
 import com.novadub.core.model.LocalizationStyle
+import com.novadub.core.model.RegionalEnglishProfiles
+import com.novadub.core.model.SourceLanguage
 import com.novadub.core.model.TranscriptSegment
 import com.novadub.core.model.TranslationBatchMode
 import com.novadub.core.model.TranslationModelStatus
@@ -87,6 +89,7 @@ fun TranscriptEditorScreen(
     glossary: List<GlossaryEntry> = emptyList(),
     characterMemory: List<CharacterMemoryEntry> = emptyList(),
     asrSuggestions: List<AsrCorrectionSuggestion> = emptyList(),
+    regionalSuggestions: List<AsrCorrectionSuggestion> = emptyList(),
     adapterCapability: String = "IndicTrans2 200M INT8 · Offline",
     whisperModels: List<WhisperModelStatus>,
     translationModels: List<TranslationModelStatus>,
@@ -95,6 +98,7 @@ fun TranscriptEditorScreen(
     onExtractAudio: () -> Unit,
     onCancelExtraction: () -> Unit,
     onSelectWhisperModel: (String) -> Unit,
+    onSelectSourceLanguage: (SourceLanguage) -> Unit = {},
     onStartTranscription: () -> Unit,
     onCancelTranscription: () -> Unit,
     onSelectLocalizationStyle: (LocalizationStyle) -> Unit = {},
@@ -162,6 +166,11 @@ fun TranscriptEditorScreen(
     val selectedModel = whisperModels.firstOrNull { it.isSelected } ?: whisperModels.firstOrNull()
     val hasModelReady = selectedModel?.isDownloaded == true
     val hasWavReady = extractionState.extractedAsset != null
+    val activeSourceLanguage = activeProject?.sourceLanguage ?: SourceLanguage.ENGLISH_US
+    val activeRegionalProfile = remember(activeSourceLanguage) {
+        RegionalEnglishProfiles.forLanguage(activeSourceLanguage)
+    }
+    val activeModelId = selectedModel?.spec?.id ?: "tiny.en"
     val baseName = activeProject?.title?.replace(Regex("[^a-zA-Z0-9_-]"), "_") ?: "novadub"
 
     LazyColumn(
@@ -220,6 +229,39 @@ fun TranscriptEditorScreen(
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "English Accent / Source Profile (${activeRegionalProfile.bcp47Code} · whisper lang: ${activeRegionalProfile.effectiveWhisperLanguage(activeModelId)})",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NovaDubTheme.colors.textMuted
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    RegionalEnglishProfiles.allProfiles().forEach { profile ->
+                        FilterChip(
+                            selected = activeSourceLanguage == profile.sourceLanguage,
+                            onClick = { onSelectSourceLanguage(profile.sourceLanguage) },
+                            label = {
+                                Text(
+                                    if (profile.sourceLanguage.isAutoDetect) "Auto Detect"
+                                    else "${profile.shortLabel} (${profile.bcp47Code})"
+                                )
+                            }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "${activeRegionalProfile.modelLimitationNote} ${activeRegionalProfile.translationRouteNote}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NovaDubTheme.colors.textSecondary
+                )
 
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -291,6 +333,43 @@ fun TranscriptEditorScreen(
                             enabled = hasWavReady && activeProject != null,
                             onClick = onStartTranscription
                         )
+                    }
+                }
+            }
+        }
+
+        if (regionalSuggestions.isNotEmpty()) {
+            item {
+                StudioCard(borderColor = NovaDubTheme.colors.accentAmber) {
+                    SectionHeader(title = "Regional Normalization Suggestions (${regionalSuggestions.size})")
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "Optional reversible ${activeRegionalProfile.sourceLanguage.displayName} → standard English normalization for Telugu translation clarity. Original Whisper text is preserved for one-tap Revert ASR.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NovaDubTheme.colors.textSecondary
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    regionalSuggestions.take(5).forEach { sug ->
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                "\"${sug.originalText}\" → \"${sug.suggestedText}\"",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = NovaDubTheme.colors.textPrimary
+                            )
+                            Text(
+                                sug.reason,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NovaDubTheme.colors.textMuted
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { onApplyAsrCorrection(sug) }) {
+                                    Text("Apply", color = NovaDubTheme.colors.statusGreen)
+                                }
+                                TextButton(onClick = { onDismissAsrSuggestion(sug.id) }) {
+                                    Text("Dismiss", color = NovaDubTheme.colors.textSecondary)
+                                }
+                            }
+                        }
                     }
                 }
             }

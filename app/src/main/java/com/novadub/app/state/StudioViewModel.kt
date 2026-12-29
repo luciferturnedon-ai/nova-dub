@@ -32,6 +32,8 @@ import com.novadub.core.model.GlossaryJsonExporter
 import com.novadub.core.model.LanguageRegister
 import com.novadub.core.model.LocalizationStyle
 import com.novadub.core.model.ProcessingMode
+import com.novadub.core.model.RegionalEnglishProfiles
+import com.novadub.core.model.RegionalTextNormalizer
 import com.novadub.core.model.SourceLanguage
 import com.novadub.core.model.SrtFormatter
 import com.novadub.core.model.StudioResult
@@ -198,6 +200,16 @@ class StudioViewModel(
         _dismissedAsrIds
     ) { segments, dismissed ->
         AsrCorrectionAssistant.analyze(segments, dismissed)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val regionalNormalizationSuggestions: StateFlow<List<AsrCorrectionSuggestion>> = kotlinx.coroutines.flow.combine(
+        activeProject,
+        activeTranscript,
+        _dismissedAsrIds
+    ) { project, segments, dismissed ->
+        val lang = project?.sourceLanguage ?: SourceLanguage.ENGLISH_US
+        val profile = RegionalEnglishProfiles.forLanguage(lang)
+        RegionalTextNormalizer.toAsrSuggestions(segments, profile, dismissed)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun adapterInfos(): List<SupportedModelAdapterInfo> =
@@ -515,11 +527,15 @@ class StudioViewModel(
             return
         }
 
+        val regionalProfile = RegionalEnglishProfiles.forLanguage(project.sourceLanguage)
+        val effectiveLanguage = regionalProfile.effectiveWhisperLanguage(selectedModel)
+        val initialPrompt = regionalProfile.effectiveInitialPrompt()
+
         _transcriptionState.update {
             it.copy(
                 isRunning = true,
                 progress = 0.01f,
-                message = "Starting offline whisper.cpp ($selectedModel)…",
+                message = "Starting offline whisper.cpp ($selectedModel · ${regionalProfile.bcp47Code})…",
                 errorMessage = null,
                 lastCompletedSegmentCount = null
             )
@@ -529,7 +545,9 @@ class StudioViewModel(
             projectId = project.id,
             wavPath = wavAsset.filePath,
             modelId = selectedModel,
-            replaceExisting = replaceExisting
+            replaceExisting = replaceExisting,
+            languageCode = effectiveLanguage,
+            initialPrompt = initialPrompt
         )
         observeTranscriptionWork(project.id)
     }
@@ -903,6 +921,64 @@ class StudioViewModel(
                 )
             ) {
                 is StudioResult.Success -> showStatus("Language configuration saved locally.")
+                is StudioResult.Error -> showError(result.message)
+            }
+        }
+    }
+
+    fun setActiveSourceLanguage(sourceLanguage: SourceLanguage) {
+        val project = activeProject.value ?: run {
+            showError("Create or select a project first.")
+            return
+        }
+        if (project.sourceLanguage == sourceLanguage) return
+        viewModelScope.launch {
+            when (
+                val result = projectRepository.updateLanguageConfig(
+                    projectId = project.id,
+                    sourceLanguage = sourceLanguage,
+                    languageRegister = project.languageRegister,
+                    pacingTolerancePercent = project.pacingTolerancePercent,
+                    generateSubtitles = project.generateSubtitles
+                )
+            ) {
+                is StudioResult.Success -> {
+                    val profile = RegionalEnglishProfiles.forLanguage(sourceLanguage)
+                    showStatus("English profile set to ${sourceLanguage.displayName} (${profile.bcp47Code}).")
+                }
+                is StudioResult.Error -> showError(result.message)
+            }
+        }
+    }
+
+    fun applyApprovedAsrCorrection(suggestion: AsrCorrectionSuggestion) {
+        viewModelScope.launch {
+            when (
+                val result = withContext(Dispatchers.IO) {
+                    projectRepository.applyApprovedAsrCorrection(suggestion.segmentId, suggestion.suggestedText)
+                }
+            ) {
+                is StudioResult.Success -> {
+                    _dismissedAsrIds.update { it + suggestion.id }
+                    showStatus("Applied suggestion. Original Whisper text preserved for one-tap Revert ASR.")
+                }
+                is StudioResult.Error -> showError(result.message)
+            }
+        }
+    }
+
+    fun dismissAsrSuggestion(suggestionId: String) {
+        _dismissedAsrIds.update { it + suggestionId }
+    }
+
+    fun revertAsrCorrection(segmentId: String) {
+        viewModelScope.launch {
+            when (
+                val result = withContext(Dispatchers.IO) {
+                    projectRepository.revertAsrCorrection(segmentId)
+                }
+            ) {
+                is StudioResult.Success -> showStatus("Reverted segment to original Whisper transcription.")
                 is StudioResult.Error -> showError(result.message)
             }
         }

@@ -36,10 +36,18 @@ enum class ProcessingMode(val displayName: String, val description: String) {
     )
 }
 
-enum class SourceLanguage(val code: String, val displayName: String) {
-    ENGLISH_US("en-US", "English (United States)"),
-    ENGLISH_GB("en-GB", "English (United Kingdom)"),
-    ENGLISH_IN("en-IN", "English (India)")
+enum class SourceLanguage(
+    val code: String,
+    val displayName: String,
+    val whisperLanguageCode: String = "en",
+    val isAutoDetect: Boolean = false
+) {
+    ENGLISH_US("en-US", "English (United States)", "en"),
+    ENGLISH_GB("en-GB", "English (United Kingdom)", "en"),
+    ENGLISH_IN("en-IN", "English (India)", "en"),
+    ENGLISH_AU("en-AU", "English (Australia)", "en"),
+    ENGLISH_CA("en-CA", "English (Canada)", "en"),
+    ENGLISH_AUTO("auto", "English (General / Auto Detect)", "auto", isAutoDetect = true)
 }
 
 enum class TargetLanguage(val code: String, val displayName: String, val nativeName: String) {

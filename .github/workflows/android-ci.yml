@@ -14,8 +14,8 @@ env:
   WHISPER_TAG: v1.9.6
   NDK_VERSION: 27.2.12479018
   CMAKE_VERSION: 3.22.1
-  APK_NAME: nova-dub-v0.3.2-phase3c-debug.apk
-  RELEASE_TAG: v0.3.2-phase3c
+  APK_NAME: nova-dub-v0.3.3-regional-debug.apk
+  RELEASE_TAG: v0.3.3-regional
 
 jobs:
   build-and-test:
@@ -70,7 +70,7 @@ jobs:
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: nova-dub-phase3c-debug-apk
+          name: nova-dub-regional-debug-apk
           path: ${{ env.APK_NAME }}
           retention-days: 30
 
@@ -83,7 +83,7 @@ jobs:
             gh release upload "${RELEASE_TAG}" "${APK_NAME}" --clobber
           else
             gh release create "${RELEASE_TAG}" "${APK_NAME}" \
-              --title "NOVA DUB ${RELEASE_TAG} (Context-Aware Cinematic Localization Engine)" \
-              --notes "Phase 3C Android tablet debug APK upgrading Phase 3B IndicTrans2 200M INT8 offline Telugu translation with ContextEngine (bounded dialogue windows, continuation & speaker tracking), CinematicLocalizationEngine (7 styles, CINEMATIC default, glossary masking, CharacterMemory address consistency, spoken-Telugu polish, structural quality review, LRU cache), Room v4 lossless MIGRATION_3_4 (glossary_entries, character_memory, ASR history), TranslationModelAdapter multilingual routing (IndicTrans2 active, NLLB-200 CC-BY-NC-4.0 planned, optional cloud opt-in only), non-destructive ASR Correction Assistant with one-tap revert, and Transcript Editor UI upgrades. All Phase 2/3B features preserved; Phase 4 TTS/lip-sync not started." \
+              --title "NOVA DUB ${RELEASE_TAG} (English Regional Accent Support)" \
+              --notes "Android tablet debug APK adding 6 English regional source profiles (en-US, en-GB, en-IN, en-AU, en-CA, and General / Auto Detect) on top of Phase 3C. Uses the single general English Whisper.cpp model (tiny.en / base.en) with optional initial_prompt recognition hints via JNI and non-destructive, reversible regional spelling/vocabulary normalization backed by Phase 3C originalAsrText/asrCorrectedText Room history (one-tap Revert ASR). Includes exact Levenshtein WerCalculator, regional fixture WER tests, Transcript Editor accent selector chips, and preserved IndicTrans2 eng_Latn -> tel_Telu translation routing. All Phase 2/3B/3C functionality preserved; Phase 4 TTS/lip-sync not started." \
               --prerelease
           fi

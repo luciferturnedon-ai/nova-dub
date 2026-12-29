@@ -115,14 +115,13 @@ Java_com_novadub_core_whisper_WhisperNativeEngine_nativeFreeContext(
     }
 }
 
-JNIEXPORT jint JNICALL
-Java_com_novadub_core_whisper_WhisperNativeEngine_nativeFullTranscribe(
+static jint run_whisper_transcribe(
         JNIEnv* env,
-        jobject /*thiz*/,
         jlong handle_ptr,
         jint num_threads,
         jfloatArray audio_data,
         jstring language_jstr,
+        jstring initial_prompt_jstr,
         jobject progress_listener
 ) {
     auto* handle = reinterpret_cast<NovaWhisperHandle*>(handle_ptr);
@@ -142,6 +141,15 @@ Java_com_novadub_core_whisper_WhisperNativeEngine_nativeFullTranscribe(
         env->ReleaseStringUTFChars(language_jstr, lang_chars);
     }
 
+    std::string initial_prompt;
+    if (initial_prompt_jstr) {
+        const char* prompt_chars = env->GetStringUTFChars(initial_prompt_jstr, nullptr);
+        if (prompt_chars) {
+            initial_prompt = std::string(prompt_chars);
+            env->ReleaseStringUTFChars(initial_prompt_jstr, prompt_chars);
+        }
+    }
+
     CallbackContext cb_ctx;
     cb_ctx.handle = handle;
     cb_ctx.env = env;
@@ -159,6 +167,7 @@ Java_com_novadub_core_whisper_WhisperNativeEngine_nativeFullTranscribe(
     params.print_special = false;
     params.translate = false;
     params.language = lang.c_str();
+    params.initial_prompt = initial_prompt.empty() ? nullptr : initial_prompt.c_str();
     params.n_threads = num_threads > 0 ? num_threads : 4;
     params.offset_ms = 0;
     params.no_context = true;
@@ -181,6 +190,33 @@ Java_com_novadub_core_whisper_WhisperNativeEngine_nativeFullTranscribe(
         return -99; // Cancelled
     }
     return rc;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_novadub_core_whisper_WhisperNativeEngine_nativeFullTranscribe(
+        JNIEnv* env,
+        jobject /*thiz*/,
+        jlong handle_ptr,
+        jint num_threads,
+        jfloatArray audio_data,
+        jstring language_jstr,
+        jobject progress_listener
+) {
+    return run_whisper_transcribe(env, handle_ptr, num_threads, audio_data, language_jstr, nullptr, progress_listener);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_novadub_core_whisper_WhisperNativeEngine_nativeFullTranscribeWithPrompt(
+        JNIEnv* env,
+        jobject /*thiz*/,
+        jlong handle_ptr,
+        jint num_threads,
+        jfloatArray audio_data,
+        jstring language_jstr,
+        jstring initial_prompt_jstr,
+        jobject progress_listener
+) {
+    return run_whisper_transcribe(env, handle_ptr, num_threads, audio_data, language_jstr, initial_prompt_jstr, progress_listener);
 }
 
 JNIEXPORT jint JNICALL

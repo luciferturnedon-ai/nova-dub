@@ -35,6 +35,8 @@ class TranscriptionWorker(
             ?: return Result.failure(workDataOf(KEY_ERROR to "Missing extracted WAV audio path."))
         val modelId = inputData.getString(KEY_MODEL_ID) ?: WhisperModelManager.DEFAULT_MODEL_ID
         val replaceExisting = inputData.getBoolean(KEY_REPLACE_EXISTING, true)
+        val languageCode = inputData.getString(KEY_LANGUAGE_CODE) ?: "en"
+        val initialPrompt = inputData.getString(KEY_INITIAL_PROMPT)?.takeIf { it.isNotBlank() }
 
         val modelManager = WhisperModelManager(applicationContext)
         val service = WhisperTranscriptionService(modelManager)
@@ -52,7 +54,8 @@ class TranscriptionWorker(
                 projectId = projectId,
                 wavFile = File(wavPath),
                 modelId = modelId,
-                languageCode = "en",
+                languageCode = languageCode,
+                initialPrompt = initialPrompt,
                 onProgress = { fraction, message, currentChunk, totalChunks ->
                     if (isStopped) {
                         service.cancelActiveJob()
@@ -109,6 +112,8 @@ class TranscriptionWorker(
         const val KEY_WAV_PATH = "wav_path"
         const val KEY_MODEL_ID = "model_id"
         const val KEY_REPLACE_EXISTING = "replace_existing"
+        const val KEY_LANGUAGE_CODE = "language_code"
+        const val KEY_INITIAL_PROMPT = "initial_prompt"
         const val KEY_PROGRESS_PCT = "progress_pct"
         const val KEY_MESSAGE = "message"
         const val KEY_ERROR = "error"
@@ -123,7 +128,9 @@ class TranscriptionWorker(
             projectId: String,
             wavPath: String,
             modelId: String,
-            replaceExisting: Boolean = true
+            replaceExisting: Boolean = true,
+            languageCode: String = "en",
+            initialPrompt: String? = null
         ) {
             val request = OneTimeWorkRequestBuilder<TranscriptionWorker>()
                 .setInputData(
@@ -131,7 +138,9 @@ class TranscriptionWorker(
                         KEY_PROJECT_ID to projectId,
                         KEY_WAV_PATH to wavPath,
                         KEY_MODEL_ID to modelId,
-                        KEY_REPLACE_EXISTING to replaceExisting
+                        KEY_REPLACE_EXISTING to replaceExisting,
+                        KEY_LANGUAGE_CODE to languageCode,
+                        KEY_INITIAL_PROMPT to initialPrompt.orEmpty()
                     )
                 )
                 .addTag("transcription")
