@@ -47,6 +47,15 @@ import com.novadub.core.model.TranslationStatus
 import com.novadub.core.model.VideoAsset
 import com.novadub.core.model.VoiceAssignment
 import com.novadub.core.model.WhisperModelStatus
+import com.novadub.core.accent.AccentModelManager
+import com.novadub.core.accent.DefaultEnglishLanguageVerifier
+import com.novadub.core.accent.OnnxEnglishAccentDetector
+import com.novadub.core.model.AccentCategory
+import com.novadub.core.model.AccentConfidenceTier
+import com.novadub.core.model.AccentDetectionConfig
+import com.novadub.core.model.AccentDetectionResult
+import com.novadub.core.model.AccentDetectionStatus
+import com.novadub.core.model.AccentModelStatus
 import com.novadub.core.translation.AsrCorrectionAssistant
 import com.novadub.core.translation.IndicTrans2ModelManager
 import com.novadub.core.translation.TranslationAdapterRouter
@@ -67,7 +76,15 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.UUID
+
+data class AccentDetectionUiState(
+    val isDetecting: Boolean = false,
+    val progress: Float = 0f,
+    val message: String = "",
+    val result: AccentDetectionResult? = null
+)
 
 data class AudioExtractionUiState(
     val isExtracting: Boolean = false,
