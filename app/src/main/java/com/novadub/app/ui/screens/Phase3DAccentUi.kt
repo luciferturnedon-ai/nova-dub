@@ -67,7 +67,7 @@ fun AccentDetectionStatusCard(
         else -> NovaDubTheme.colors.surfaceElevated to NovaDubTheme.colors.textSecondary
     }
 
-    StudioCard(borderColor = if (result?.status == AccentDetectionStatus.CONFIRMATION_REQUIRED || result?.status == AccentDetectionStatus.MIXED_ACCENT_DETECTED) NovaDubTheme.colors.accentAmber else NovaDubTheme.colors.borderSubtle) {
+    StudioCard(borderColor = if (result?.status == AccentDetectionStatus.CONFIRMATION_REQUIRED || result?.status == AccentDetectionStatus.MIXED_ACCENT_DETECTED) NovaDubTheme.colors.accentAmber else NovaDubTheme.colors.border) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,

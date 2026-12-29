@@ -146,7 +146,7 @@ class AccentModelManager(
                     tempFile.delete()
                     return@withContext StudioResult.Error(
                         message = "Selected file is too small ($total bytes) to be a valid ONNX accent model.",
-                        code = StudioErrorCode.VALIDATION_FAILED
+                        code = StudioErrorCode.VALIDATION_ERROR
                     )
                 }
                 onBeforeDelete()
