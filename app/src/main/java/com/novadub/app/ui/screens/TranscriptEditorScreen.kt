@@ -127,6 +127,7 @@ fun TranscriptEditorScreen(
     onDismissAsrSuggestion: (String) -> Unit = {},
     onRevertAsrCorrection: (String) -> Unit = {},
     onCompareSegment: ((TranscriptSegment) -> Unit)? = null,
+    voskComparisonContent: (@Composable () -> Unit)? = null,
     onOpenModelManager: () -> Unit,
     onAddOrUpdateSegment: (
         existingId: String?,
@@ -356,6 +357,10 @@ fun TranscriptEditorScreen(
                     }
                 }
             }
+        }
+
+        if (voskComparisonContent != null) {
+            item { voskComparisonContent() }
         }
 
         item {

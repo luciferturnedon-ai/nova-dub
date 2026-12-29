@@ -7,6 +7,7 @@ import com.novadub.core.data.repository.RoomProjectRepository
 import com.novadub.core.data.repository.SettingsRepository
 import com.novadub.core.data.saf.SafVideoImporter
 import com.novadub.core.database.NovaDubDatabase
+import com.novadub.core.database.vosk.VoskComparisonDatabase
 import com.novadub.core.media.audio.AudioExtractionService
 import com.novadub.core.media.player.StudioPlayerController
 import com.novadub.core.accent.AccentModelManager
@@ -22,6 +23,7 @@ import com.novadub.core.multiengine.MicrosoftTranslatorApiProvider
 import com.novadub.core.multiengine.MultiEngineComparisonService
 import com.novadub.core.multiengine.OpenAiCompatibleLlmProvider
 import com.novadub.core.multiengine.ProviderConfigRepository
+import com.novadub.core.multiengine.RoomVoskComparisonStore
 import com.novadub.core.multiengine.SherpaOnnxContractAdapter
 import com.novadub.core.multiengine.SileroVadEngine
 import com.novadub.core.multiengine.VoskOfflineAsrAdapter
@@ -78,6 +80,8 @@ class AppContainer(context: Context) {
     val englishLanguageVerifier: DefaultEnglishLanguageVerifier = DefaultEnglishLanguageVerifier()
     val providerConfigRepository: ProviderConfigRepository = ProviderConfigRepository(appContext)
     val voskAsrAdapter: VoskOfflineAsrAdapter = VoskOfflineAsrAdapter(appContext)
+    val voskComparisonDatabase: VoskComparisonDatabase = VoskComparisonDatabase.create(appContext)
+    val voskComparisonStore: RoomVoskComparisonStore = RoomVoskComparisonStore(voskComparisonDatabase.comparisonDao())
     val asrEngineRegistry: AsrEngineRegistry = AsrEngineRegistry(
         adapters = listOf(
             WhisperCppMultiEngineAdapter(whisperTranscriptionService),

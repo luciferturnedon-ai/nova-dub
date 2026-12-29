@@ -67,6 +67,8 @@ import com.novadub.app.ui.screens.VoiceStudioScreen
 import com.novadub.app.state.MultiEngineController
 import com.novadub.app.ui.screens.MultiEngineSettingsSection
 import com.novadub.app.ui.screens.TranslationComparisonDialog
+import com.novadub.app.ui.screens.VoskComparisonCard
+import com.novadub.app.ui.screens.VoskComparisonDialog
 import com.novadub.core.designsystem.components.ErrorBanner
 import com.novadub.core.designsystem.components.LoadingOverlay
 import com.novadub.core.designsystem.components.PillBadge
@@ -111,6 +113,13 @@ fun NovaDubApp(
         val msg = uiState.statusMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
         viewModel.clearStatus()
+    }
+
+    LaunchedEffect(activeProject?.id, activeProject?.sourceLanguage?.code, multiEngineController) {
+        multiEngineController?.setActiveProject(
+            projectId = activeProject?.id,
+            sourceLanguageCode = activeProject?.sourceLanguage?.code ?: "en-US"
+        )
     }
 
     val navigateTo: (StudioDestination) -> Unit = { dest ->
@@ -336,6 +345,29 @@ fun NovaDubApp(
                                         )
                                     }
                                 } else null,
+                                voskComparisonContent = if (multiEngineController != null) {
+                                    {
+                                        val voskUiState by multiEngineController.voskComparisonState.collectAsState()
+                                        val voskIds by multiEngineController.downloadedVoskIds.collectAsState()
+                                        VoskComparisonCard(
+                                            uiState = voskUiState,
+                                            downloadedVoskIds = voskIds,
+                                            hasProject = activeProject != null,
+                                            hasWavReady = extractionState.extractedAsset != null,
+                                            onSelectModel = multiEngineController::selectVoskComparisonModel,
+                                            onStartCompare = {
+                                                val proj = activeProject ?: return@VoskComparisonCard
+                                                multiEngineController.startCompareWithVosk(
+                                                    projectId = proj.id,
+                                                    sourceLanguageCode = proj.sourceLanguage.code
+                                                )
+                                            },
+                                            onCancelCompare = multiEngineController::cancelCompareWithVosk,
+                                            onViewComparison = multiEngineController::openVoskComparisonDialog,
+                                            onDeleteRecord = multiEngineController::deleteVoskComparison
+                                        )
+                                    }
+                                } else null,
                                 onOpenModelManager = { navigateTo(StudioDestination.MODEL_MANAGER) },
                                 onAddOrUpdateSegment = viewModel::addOrUpdateSegment,
                                 onDeleteSegment = viewModel::deleteSegment,
@@ -478,6 +510,17 @@ fun NovaDubApp(
                         multiEngineController.dismissComparison()
                     },
                     onDismiss = multiEngineController::dismissComparison
+                )
+            }
+            val voskUiState by multiEngineController.voskComparisonState.collectAsState()
+            val activeVoskRecord = voskUiState.latestRecord
+            if (voskUiState.isDialogVisible && activeVoskRecord != null) {
+                VoskComparisonDialog(
+                    record = activeVoskRecord,
+                    history = voskUiState.history,
+                    isWideLayout = useSideRail,
+                    onSelectRecord = { rec -> multiEngineController.openVoskComparisonDialog(rec) },
+                    onDismiss = multiEngineController::dismissVoskComparisonDialog
                 )
             }
         }
