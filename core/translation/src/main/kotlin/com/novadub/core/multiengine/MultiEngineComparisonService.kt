@@ -48,7 +48,9 @@ class MultiEngineComparisonService(
         targetLanguageCode: String = "te",
         isOnline: Boolean = false
     ): List<TranslationComparisonEntry> {
-        val window = contextEngine.buildWindow(allSegments, targetSegment.id)
+        val ordered = allSegments.sortedWith(compareBy({ it.startMs }, { it.orderIndex }))
+        val targetIndex = ordered.indexOfFirst { it.id == targetSegment.id }
+        val window = if (targetIndex >= 0) contextEngine.buildWindow(ordered, targetIndex) else null
         val speakerMemory = characterMemory.firstOrNull {
             it.speakerId.equals(targetSegment.speakerLabel, ignoreCase = true) ||
                 it.characterName.equals(targetSegment.speakerLabel, ignoreCase = true)
