@@ -1081,9 +1081,10 @@ class StudioViewModel(
                     result = result
                 )
                 applyAutoAccentDecisionIfHigh(project, result)
+                val detectedAccent = result.detectedAccent
                 showStatus(
-                    if (result.detectedAccent != null) {
-                        "Detected accent: ${result.detectedAccent.displayName} (${result.confidencePercent}%) — ${result.status.label}."
+                    if (detectedAccent != null) {
+                        "Detected accent: ${detectedAccent.displayName} (${result.confidencePercent}%) — ${result.status.label}."
                     } else {
                         "Accent check: ${result.status.label}."
                     }
